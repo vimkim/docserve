@@ -132,6 +132,7 @@ runtime has no third-party dependencies. Node/npm are for development only.
 
 For automated Mermaid validation, install optional checker support with
 `just checker-setup`, then run `docserve-check mermaid document.md --render --json`.
+Once enabled with `just checker-setup`, later `just sync` runs preserve checker support.
 It uses the shipped viewer in headless Chromium. Omit `--render` for a syntax
 check. See [setup, exit codes, and guarantees](docs/guide.md#mermaid-checks).
 

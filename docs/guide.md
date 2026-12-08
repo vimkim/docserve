@@ -492,9 +492,11 @@ just checker-setup
 ```
 
 It installs the `check` extra (Python Playwright) and its matching Chromium
-headless shell. The normal `just sync` recipe installs serving support only;
-rerun `just checker-setup` after that recipe when you need the checker. For an
-isolated source checkout or wheel, install `docserve[check]` in a virtual
+headless shell. On a fresh or serving-only installation, `just sync` installs
+serving support only. Once `just checker-setup` has been run, later `just sync`
+runs preserve the `check` extra and keep the Chromium headless shell aligned
+with it. To return to a serving-only tool, run `uv tool install --reinstall .`.
+For an isolated source checkout or wheel, install `docserve[check]` in a virtual
 environment, then run `python -m playwright install chromium --only-shell` with
 that environment's interpreter. See Playwright's
 [installation instructions](https://playwright.dev/python/docs/library) for
@@ -616,7 +618,9 @@ route to the server.
 
 Clone this repository to `~/gh/docserve` and run `just sync` from its main
 checkout. The recipe installs `docserve`, `docserve-check`, `docserve-recent`, and
-the `html-serve` and `md-serve` aliases as a regular uv tool with `uv tool install --reinstall .`.
+the `html-serve` and `md-serve` aliases as a regular uv tool with `uv tool install --reinstall .`,
+and preserves `.[check]` plus its Chromium headless shell when checker support is
+already installed in that uv tool environment.
 It requires uv and just. Commands normally appear in `~/.local/bin`.
 Use `uv tool dir --bin` to locate them, or set `UV_TOOL_BIN_DIR` to select another directory.
 Run `uv tool update-shell` if that directory is absent from PATH.
