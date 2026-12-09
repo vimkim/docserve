@@ -228,6 +228,32 @@ def text_window(text, column=0, limit=4000):
     return text[start:start + limit], len(text[:start].encode('utf-8'))
 
 
+def _root_ignore_paths():
+    """Return top-level ./dir paths from docserve.ignore for find pruning."""
+    try:
+        lines = ROOT_IGNORE.read_text(encoding='utf-8').splitlines()
+    except OSError:
+        return ()
+    paths = []
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        name = line.strip('/')
+        if name and '/' not in name:
+            paths.append('./' + name)
+    return tuple(paths)
+
+
+def _only_benign_find_errors(detail):
+    """Return True when find exited 1 only from vanished or unreadable paths."""
+    lines = [line.strip() for line in detail.splitlines() if line.strip()]
+    if not lines:
+        return False
+    benign = ('Permission denied', 'No such file or directory', 'Not a directory')
+    return all(any(reason in line for reason in benign) for line in lines)
+
+
 class Finder:
     def __init__(self, root):
         self.root = Path(root).resolve()
@@ -349,6 +375,8 @@ class Finder:
                        '--print0', '--color', 'never']
             if include:
                 command.extend(['--hidden', '--no-ignore'])
+            if start == Path('/'):
+                command.extend(['--ignore-file', os.fspath(ROOT_IGNORE)])
             if filename == UPDATED_FILENAME:
                 command.extend(['--ignore-case', '--extension', 'html', '--extension', 'md'])
             command.extend(['--', '.', search_path])
@@ -360,6 +388,9 @@ class Finder:
                        '(', '-type', 'd', '(', '-name', 'node_modules', '-o', '-name', '.git']
             if not include:
                 command.extend(['-o', '-name', '.*'])
+            if start == Path('/'):
+                for ignored in _root_ignore_paths():
+                    command.extend(['-o', '-path', ignored])
             command.extend([')', '-prune', ')', '-o', '(', '-type', 'f'])
             if not include:
                 command.extend(['!', '-name', '.*'])
@@ -367,13 +398,14 @@ class Finder:
             if filename == UPDATED_FILENAME:
                 command.extend(['(', '-iname', '*.html', '-o', '-iname', '*.md', ')'])
             command.extend(['-print0', ')'])
-        with closing(self.scan_paths(command, deadline, 'Recent-file scanner')) as paths:
+        with closing(self.scan_paths(command, deadline, 'Recent-file scanner',
+                                     ignore_find_errors=(executable.endswith('/find') or os.path.basename(executable) == 'find'))) as paths:
             for path in paths:
                 source = os.path.join(self.root, path)
                 if ignores is None or ignores.allows(source):
                     yield TreeEntry(path, False, source)
 
-    def scan_paths(self, command, deadline, label):
+    def scan_paths(self, command, deadline, label, *, ignore_find_errors=False):
         """Read NUL-delimited native scanner output and always reap the child process."""
         if time.monotonic() >= deadline:
             raise ScanTimeout()
@@ -409,8 +441,11 @@ class Finder:
                     raise ScanTimeout() from error
                 if code:
                     errors.seek(0)
-                    detail = errors.read(4096).decode('utf-8', errors='replace').strip()
-                    raise FinderError(f'{label} failed: {detail or code}', 503)
+                    limit = 65536 if ignore_find_errors else 4096
+                    detail = errors.read(limit).decode('utf-8', errors='replace').strip()
+                    if ignore_find_errors and code == 1 and _only_benign_find_errors(detail):
+                        return
+                    raise FinderError(f'{label} failed: {detail[:4096] or code}', 503)
             finally:
                 if process.poll() is None:
                     process.kill()

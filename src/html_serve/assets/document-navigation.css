@@ -1,4 +1,5 @@
-:root { --document-banner-height: 62px; --document-bg: var(--page-bg, #fff); --document-text: var(--page-text, #272b32); --document-border: var(--border, #e1e4e8); --document-muted: var(--muted, #687281); --document-link: var(--link, #245fc4); --document-control: var(--control-bg, #f8f9fb); }
+:root { --document-banner-height: 62px; --document-bg: var(--page-bg, #fff); --document-text: var(--page-text, #1f2328); --document-border: var(--border, #d1d9e0); --document-muted: var(--muted, #59636e); --document-link: var(--link, #0969da); --document-control: var(--control-bg, #f6f8fa); --document-accent-soft: var(--accent-soft, #ddf4ff); }
+:root[data-theme="dark"] { --document-bg: var(--page-bg, #0d1117); --document-text: var(--page-text, #f0f6fc); --document-border: var(--border, #3d444d); --document-muted: var(--muted, #9198a1); --document-link: var(--link, #4493f8); --document-control: var(--control-bg, #151b23); --document-accent-soft: var(--accent-soft, #13233a); }
 body.html-document { margin: 0; color: var(--document-text); background: var(--document-bg); font-family: system-ui, sans-serif; overflow: hidden; }
 #document-banner, #document-floating, #document-directory { box-sizing: border-box; font-family: system-ui, sans-serif; font-size: 13px; }
 #document-banner [hidden], #document-floating[hidden], #document-floating [hidden], #document-directory[hidden], #directory-backdrop[hidden], #document-banner[hidden] { display: none !important; }
@@ -6,7 +7,7 @@ body.html-document { margin: 0; color: var(--document-text); background: var(--d
 #document-banner #filename { flex: 1; min-width: 0; color: var(--document-muted); font: 12px ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #document-banner nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .docserve-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; text-decoration: none; color: var(--document-text); }
-.docserve-brand > span:first-child { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: #eaf0fc; color: #245fc4; font-size: 18px; }
+.docserve-brand > span:first-child { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: var(--document-accent-soft); color: var(--document-link); font-size: 18px; }
 #document-banner button, #document-banner nav a, #document-floating button, #document-floating a, #document-directory button { box-sizing: border-box; font: inherit; color: var(--document-text); background: var(--document-bg); border: 1px solid var(--document-border); border-radius: 7px; padding: 8px 10px; text-decoration: none; cursor: pointer; white-space: nowrap; }
 #document-banner nav a, #document-banner #compact-view { border-color: transparent; }
 #document-banner #theme-toggle { border-color: var(--document-border); }
@@ -38,7 +39,7 @@ body[data-document-view="directory"] #document-directory { height: calc(100dvh -
 #document-directory li > .copy-path-button { flex-shrink: 0; font-size: 10px; padding: 6px; }
 #document-directory li > a { display: flex; align-items: center; gap: 8px; margin: 2px 0; padding: 9px 7px; color: var(--document-text); text-decoration: none; border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; }
 #document-directory li > a:hover { background: var(--document-bg); }
-#document-directory li > a[aria-current="page"] { background: #e8effd; color: #215cbf; font-weight: 600; }
+#document-directory li > a[aria-current="page"] { background: var(--document-accent-soft); color: var(--document-link); font-weight: 600; }
 .directory-icon { width: 18px; flex-shrink: 0; color: var(--document-muted); text-align: center; font: 10px ui-monospace, monospace; }
 #document-directory h3 { margin: 22px 7px 8px; font-size: 10px; font-weight: 650; text-transform: uppercase; letter-spacing: 1px; color: var(--document-muted); }
 .directory-links { display: flex; flex-direction: column; gap: 8px; margin: 18px 4px 0; padding-top: 16px; border-top: 1px solid var(--document-border); }

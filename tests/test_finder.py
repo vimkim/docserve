@@ -548,6 +548,64 @@ class FinderTests(unittest.TestCase):
                 self.assertTrue(result['truncated'])
                 self.assertEqual(result['render_kind'], 'markdown')
 
+    def test_recent_and_root_search_tolerate_deleted_scope_and_filter_reserved_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / 'root'
+            deleted = root / 'gone'
+            reserved = root / '__serve_html__'
+            deleted.mkdir(parents=True)
+            reserved.mkdir()
+            (root / 'keep.md').write_text('# Keep\n', encoding='utf-8')
+            (reserved / 'internal.md').write_text('# Internal\n', encoding='utf-8')
+            with self.server(root, '--bind', '127.0.0.1') as (_, urls, _):
+                base = urls[0]
+                self.visit(base, 'keep.md')
+                deleted.rmdir()
+                recent = self.request_json(base, 'recent', scope_url='/gone/')
+                self.assertEqual([r['path'] for r in recent['results']], ['keep.md'])
+                searched = self.request_json(base, 'search', mode='files', root='1', scope_url='/gone/')
+                self.assertEqual([r['path'] for r in searched['results']], ['keep.md'])
+                updated = self.request_json(base, 'search', mode='updated')
+                self.assertEqual([r['path'] for r in updated['results']], ['keep.md'])
+
+    def test_history_recovers_from_corrupt_cache_and_reads_when_lock_is_readonly(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / 'root'
+            root.mkdir()
+            (root / 'doc.md').write_text('# Doc\n', encoding='utf-8')
+            cache_home = Path(temp) / 'cache'
+            with patch.dict(os.environ, {'XDG_CACHE_HOME': str(cache_home)}):
+                history = existing.helper.VisitHistory(root)
+                history.path.parent.mkdir(parents=True, exist_ok=True)
+                history.path.write_text('{bad json', encoding='utf-8')
+                first = history.recent()
+                self.assertEqual(first['results'], [])
+                self.assertIn('Unreadable history cache', first['message'])
+
+                history.path.write_text('[]', encoding='utf-8')
+                bad_shape = history.recent()
+                self.assertEqual(bad_shape['results'], [])
+                self.assertIn('Unreadable history cache', bad_shape['message'])
+
+                writer = existing.helper.VisitHistory(root)
+                writer.record('doc.md', 'file')
+                recovered = history.recent()
+                self.assertEqual([r['path'] for r in recovered['results']], ['doc.md'])
+                self.assertEqual(recovered['message'], '')
+
+                if os.geteuid() != 0:
+                    lock_file = history.path.with_suffix('.lock')
+                    lock_file.chmod(0o400)
+                    history.path.parent.chmod(0o500)
+                    try:
+                        ro_history = existing.helper.VisitHistory(root)
+                        ro_result = ro_history.recent()
+                        self.assertEqual([r['path'] for r in ro_result['results']], ['doc.md'])
+                        self.assertEqual(ro_result['message'], '')
+                    finally:
+                        history.path.parent.chmod(0o700)
+                        lock_file.chmod(0o600)
+
 
 if __name__ == '__main__':
     unittest.main()

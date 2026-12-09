@@ -47,6 +47,7 @@ class JustSyncTests(unittest.TestCase):
         self.repo = self.root / "repo"
         self.repo.mkdir()
         shutil.copy2(ROOT / "justfile", self.repo / "justfile")
+        shutil.copytree(ROOT / "utils", self.repo / "utils")
         self.tool_dir = self.root / "tools"
         self.tool_dir.mkdir()
         self.stub_bin = self.root / "bin"
@@ -64,7 +65,7 @@ class JustSyncTests(unittest.TestCase):
         self.git(directory, "init", "-b", branch)
         self.git(directory, "config", "user.name", "Test User")
         self.git(directory, "config", "user.email", "test@example.com")
-        self.git(directory, "add", "justfile")
+        self.git(directory, "add", "justfile", "utils")
         self.git(directory, "commit", "-m", "init")
 
     def git(self, cwd, *args):

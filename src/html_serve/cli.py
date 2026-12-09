@@ -2,11 +2,13 @@
 """Preview HTML and Markdown for development and print access links until Ctrl+C."""
 
 import argparse
+import base64
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import errno
 from functools import partial
+import hashlib
 from html import escape
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import PackageNotFoundError, distribution
@@ -50,6 +52,53 @@ HTML_SUFFIXES = (".html", ".htm")
 STANDALONE_QUERY = "__docserve_standalone"
 PREVIEW_PREFIX = "/__serve_html__/"
 PREVIEW_ASSETS = Path(__file__).resolve().parent / "assets"
+REPO_DOCS = Path(__file__).resolve().parents[2] / "docs"
+ARCHIFY_THEME_DEFAULT = "let theme = 'auto';"
+ARCHIFY_THEME_LIGHT = "let theme = 'light';"
+SITE_DOC_ROUTES = frozenset({"/architecture", "/api-docs", "/openapi.json"})
+API_ROUTES = {
+    "/__serve_html__/api/search": ("get",),
+    "/__serve_html__/api/preview": ("get",),
+    "/__serve_html__/api/recent": ("get",),
+    "/__serve_html__/api/directory": ("get",),
+    "/__serve_html__/api/path": ("get",),
+    "/__serve_html__/api/git-history": ("get",),
+    "/__serve_html__/api/open": ("get",),
+    "/__serve_html__/api/visit": ("post",),
+}
+SCALAR_SCRIPT = "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.87.0/dist/browser/standalone.js"
+SCALAR_INTEGRITY = "sha384-+sgZYb2eSTs2GLw3iFI0qYbCoogQntMNTpDj7r+JdL53zyrzVGjlh2zhF9SPmc7M"
+SCALAR_INIT = (
+    "Scalar.createApiReference('#app', {url: '/openapi.json', darkMode: false, "
+    "withDefaultFonts: false, hideClientButton: true, showDeveloperTools: 'never', "
+    "agent: {disabled: true}, telemetry: false});"
+)
+API_DOCS_PAGE = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>docserve API</title><link rel="icon" href="data:,"></head><body><div id="app"></div>
+<script src="{SCALAR_SCRIPT}" integrity="{SCALAR_INTEGRITY}" crossorigin="anonymous"></script>
+<script>{SCALAR_INIT}</script></body></html>""".encode("utf-8")
+_SCALAR_INIT_HASH = base64.b64encode(hashlib.sha256(SCALAR_INIT.encode()).digest()).decode()
+API_DOCS_POLICY = (
+    f"default-src 'none'; script-src https://cdn.jsdelivr.net 'sha256-{_SCALAR_INIT_HASH}'; "
+    "style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; "
+    "connect-src 'self'; worker-src blob:; base-uri 'none'; form-action 'none'; "
+    "frame-ancestors 'none'"
+)
+ARCHITECTURE_POLICY = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; "
+    "frame-ancestors 'none'"
+)
+
+
+def site_doc_path(filename):
+    """Locate architecture.html or openapi.json from checkout docs or packaged assets."""
+    for candidate in (PREVIEW_ASSETS / "site-docs" / filename, REPO_DOCS / filename):
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 @dataclass
@@ -228,21 +277,28 @@ def render_directory(entries, request_path, sort_mode, *, sort_order=None, has_p
     headers = "".join(column_header(column, label) for column, label in
                       (("title", "Title"), ("created", "Created"), ("modified", "Modified")))
     html = f'''<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en" data-theme="light"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light"><title>{escape(title)}</title>
+<link rel="icon" href="data:,">
+<script src="/__serve_html__/theme.js"></script>
 <link rel="stylesheet" href="/__serve_html__/navigation.css">
 <script type="module" src="/__serve_html__/navigation.js"></script>
 <style>
-:root {{ color-scheme: light; }}
-body {{ max-width: 1120px; margin: auto; padding: 24px; color: #1f2328; background: #fff; font: 16px system-ui, sans-serif; }}
+:root {{ color-scheme: light; --page-bg: #fff; --page-text: #1f2328; --border: #d1d9e0; --muted: #59636e; --link: #0969da; --control-bg: #f6f8fa; }}
+:root[data-theme="dark"] {{ color-scheme: dark; --page-bg: #0d1117; --page-text: #f0f6fc; --border: #3d444d; --muted: #9198a1; --link: #4493f8; --control-bg: #151b23; }}
+body {{ max-width: 1120px; margin: auto; padding: 24px; color: var(--page-text); background: var(--page-bg); font: 16px system-ui, sans-serif; }}
 h1 {{ font-size: 1.5rem; overflow-wrap: anywhere; }}
-a {{ color: #0969da; }}
-a:focus-visible {{ outline: 2px solid #0969da; outline-offset: 3px; }}
-p {{ color: #59636e; }}
+a {{ color: var(--link); }}
+a:focus-visible, button:focus-visible {{ outline: 2px solid var(--link); outline-offset: 3px; }}
+nav[aria-label="Directory"] {{ display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }}
+#theme-toggle {{ margin-left: auto; font: inherit; font-size: 14px; color: var(--page-text); background: var(--control-bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; cursor: pointer; }}
+#theme-toggle[hidden] {{ display: none; }}
+#theme-toggle[aria-pressed="true"] {{ border-color: var(--link); }}
+p {{ color: var(--muted); }}
 .table-scroll {{ overflow-x: auto; }}
 table {{ border-collapse: collapse; width: 100%; }}
-th, td {{ padding: 12px; text-align: left; border-bottom: 1px solid #d1d9e0; }}
+th, td {{ padding: 12px; text-align: left; border-bottom: 1px solid var(--border); }}
 th {{ padding: 0; }}
 th a {{ display: block; padding: 12px; white-space: nowrap; text-decoration: none; }}
 th a:hover {{ text-decoration: underline; }}
@@ -250,15 +306,28 @@ th[aria-sort="ascending"] a::after {{ content: " ↑"; }}
 th[aria-sort="descending"] a::after {{ content: " ↓"; }}
 td:first-child {{ min-width: 160px; overflow-wrap: anywhere; }}
 td:not(:first-child) {{ white-space: nowrap; font-variant-numeric: tabular-nums; }}
+footer.site-footer {{ margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }}
+footer.site-footer a {{ color: var(--muted); text-decoration: none; }}
+footer.site-footer a:hover {{ color: var(--link); text-decoration: underline; }}
 @media (max-width: 767px) {{ body {{ padding: 16px; }} }}
 </style></head><body><h1>{escape(title)}</h1>
-<nav aria-label="Directory"><a href="/">Go to root</a> {copy_button(server_directory, 'Copy directory path')}</nav>
+<nav aria-label="Directory"><a href="/">Go to root</a> {copy_button(server_directory, 'Copy directory path')} <button id="theme-toggle" type="button" aria-pressed="false" hidden>Dark mode</button></nav>
+<form id="open-path-form" class="open-path-form" method="get" action="/__serve_html__/open">
+  <input type="hidden" name="scope_url" value="{escape(request_path, quote=True)}">
+  <label class="open-path-label" for="open-path-input">Open a path</label>
+  <div class="open-path-row">
+    <input id="open-path-input" name="path" type="text" placeholder="Paste a server path to open immediately (e.g. /home/user/doc.md)" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="open-path-error">
+    <button type="submit" id="open-path-submit">Open</button>
+  </div>
+  <p id="open-path-error" class="open-path-error" role="alert" hidden></p>
+</form>
 <div id="navigation-tools" hidden></div>
 <p>Select a column to sort; select it again to reverse. Times: server local.
 Creation dates are unavailable when the filesystem does not provide them.</p>
 <div class="table-scroll" role="region" aria-label="Files" tabindex="0"><table>
 <thead><tr>{headers}</tr></thead>
-<tbody>{''.join(rows)}</tbody></table></div></body></html>'''
+<tbody>{''.join(rows)}</tbody></table></div>
+<footer class="site-footer"><a href="/architecture">Architecture</a> &middot; <a href="/api-docs">API Docs</a></footer></body></html>'''
     return html.encode("utf-8", errors="replace")
 
 
@@ -366,7 +435,8 @@ class PreviewHTTPRequestHandler(SimpleHTTPRequestHandler):
                     or '1' in parse_qs(referrer.query).get(STANDALONE_QUERY, [])):
                 navigation = False
         if (self.command == 'GET' and navigation and self.response_status in (200, 304)
-                and not request.path.startswith(PREVIEW_PREFIX)):
+                and not request.path.startswith(PREVIEW_PREFIX)
+                and not getattr(self, 'skip_visit_record', False)):
             root = (self.roots.navigation(self.path)[0] if self.roots.is_mounted(self.path)
                     else self.roots.primary)
             path = Path(self.translate_path(self.path))
@@ -377,6 +447,7 @@ class PreviewHTTPRequestHandler(SimpleHTTPRequestHandler):
 
     def send_head(self):
         self.html_response = False
+        self.skip_visit_record = False
         try:
             return self.document_response()
         except (BrokenPipeError, ConnectionResetError):
@@ -385,12 +456,110 @@ class PreviewHTTPRequestHandler(SimpleHTTPRequestHandler):
             self.send_error(getattr(error, 'status', 400), 'Cannot serve this path', explain=str(error))
             return None
 
+    def send_bytes(self, content, content_type, *, cache_control='no-cache', policy=None):
+        self.skip_visit_record = True
+        self.send_response(200)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(content)))
+        self.send_header('Cache-Control', cache_control)
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        if policy:
+            self.send_header('Content-Security-Policy', policy)
+        self.end_headers()
+        return io.BytesIO(content)
+
+    def site_doc_response(self, request_path):
+        if request_path == '/openapi.json':
+            spec = site_doc_path('openapi.json')
+            if spec is None:
+                self.send_error(404, 'OpenAPI specification not found')
+                return None
+            return self.send_bytes(spec.read_bytes(), 'application/json; charset=utf-8')
+        if request_path == '/api-docs':
+            return self.send_bytes(API_DOCS_PAGE, 'text/html; charset=utf-8', policy=API_DOCS_POLICY)
+        if request_path == '/architecture':
+            page = site_doc_path('architecture.html')
+            if page is None:
+                self.send_error(404, 'Architecture page not found')
+                return None
+            text = page.read_text(encoding='utf-8').replace(ARCHIFY_THEME_DEFAULT, ARCHIFY_THEME_LIGHT, 1)
+            return self.send_bytes(text.encode('utf-8'), 'text/html; charset=utf-8', policy=ARCHITECTURE_POLICY)
+        return None
+
+    def resolve_open_path(self, raw_path, scope_url='/'):
+        value = raw_path.strip()
+        if not value:
+            raise FinderError('Enter a file or directory path on this server.', 400)
+        if value.startswith('file:///'):
+            value = unquote(value[len('file://'):], errors='surrogatepass')
+        if ('\x00' in value or '\\' in value
+                or any(ord(char) < 32 or ord(char) == 127 for char in value)
+                or any(part == '..' for part in value.split('/'))):
+            raise FinderError('Enter a valid server path, such as /home/user/document.md.', 400)
+        if value.startswith('/'):
+            if value.startswith('//'):
+                raise FinderError('Enter a valid server path, such as /home/user/document.md.', 400)
+            target = Path(value)
+            try:
+                is_dir = target.is_dir()
+                is_file = False if is_dir else target.is_file()
+            except OSError as error:
+                raise FinderError('Path was not found on this server.', 404) from error
+            if not (is_dir or is_file):
+                raise FinderError('Path was not found on this server.', 404)
+            if self.roots.primary.contains(target):
+                relative = target.resolve().relative_to(self.roots.primary.resolved).as_posix()
+                relative = '' if relative == '.' else relative
+                url = self.roots.primary.url(relative, directory=is_dir)
+            else:
+                url = self.roots.absolute_url(quote(value, safe='/', errors='surrogatepass'))
+                if not url:
+                    raise FinderError('Path was not found on this server.', 404)
+                if is_dir and not url.endswith('/'):
+                    url += '/'
+        else:
+            root, base_dir, _ = self.roots.navigation(scope_url)
+            if not base_dir.is_dir():
+                base_dir = base_dir.parent
+            parts = PurePosixPath(value).parts
+            target = base_dir.joinpath(*parts)
+            if not root.contains(target):
+                raise FinderError('Path leaves its document root.', 403)
+            try:
+                is_dir = target.is_dir()
+                is_file = False if is_dir else target.is_file()
+            except OSError as error:
+                raise FinderError('Path was not found on this server.', 404) from error
+            if not (is_dir or is_file):
+                raise FinderError('Path was not found on this server.', 404)
+            relative = target.resolve().relative_to(root.resolved).as_posix()
+            relative = '' if relative == '.' else relative
+            url = root.url(relative, directory=is_dir)
+        return {
+            'url': url,
+            'kind': 'directory' if is_dir else 'file',
+            'server_path': os.path.abspath(target),
+        }
+
     def document_response(self):
         request = urlsplit(self.path)
         if request.path.startswith(PREVIEW_PREFIX + 'git/'):
             return self.git_tree(request)
         if request.path.startswith(PREVIEW_PREFIX + 'api/'):
             return self.finder_api(request)
+        if request.path == PREVIEW_PREFIX + 'open':
+            query = parse_qs(request.query, keep_blank_values=True)
+            path_values = query.get('path', [''])
+            scope_values = query.get('scope_url', ['/'])
+            if len(path_values) != 1 or len(scope_values) != 1:
+                raise FinderError('Repeated query parameters are not supported.', 400)
+            result = self.resolve_open_path(path_values[0], scope_values[0] or '/')
+            self.send_response(303)
+            self.send_header('Location', result['url'])
+            self.send_header('Content-Length', '0')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            return io.BytesIO()
         if request.path.startswith(PREVIEW_PREFIX):
             relative = Path(unquote(request.path[len(PREVIEW_PREFIX):]))
             assets = PREVIEW_ASSETS.resolve()
@@ -402,6 +571,8 @@ class PreviewHTTPRequestHandler(SimpleHTTPRequestHandler):
             return self.preview_file(path)
 
         path = Path(self.translate_path(self.path))
+        if request.path in SITE_DOC_ROUTES and not path.exists():
+            return self.site_doc_response(request.path)
         if not path.exists() and not self.roots.is_mounted(self.path):
             absolute = self.roots.absolute_url(self.path)
             if absolute and absolute != self.path:
@@ -560,15 +731,24 @@ class PreviewHTTPRequestHandler(SimpleHTTPRequestHandler):
                 _, path, _ = self.roots.navigation(value('url'))
                 result = git_compare.history(path, value('url'), self.roots).json()
             elif endpoint == 'search':
-                root, _, scope = self.roots.navigation(value('scope_url', '/'))
                 if 'scope' in query:
+                    root, _, _ = self.roots.navigation(value('scope_url', '/'))
                     scope = value('scope')
                 elif value('root') == '1':
+                    root = self.roots.root_for_url(value('scope_url', '/'))
                     scope = ''
-                result = root.finder.search(value('mode', 'files'), value('q'), scope,
+                else:
+                    root, _, scope = self.roots.navigation(value('scope_url', '/'))
+                mode = value('mode', 'files')
+                result = root.finder.search(mode, value('q'), scope,
                                             value('include') == '1', value('regex') == '1',
                                             value('filename') if 'filename' in query else None,
                                             value('exclude_filename'))
+                if mode == 'updated':
+                    result['results'] = [
+                        item for item in result['results']
+                        if item['path'] != '__serve_html__' and not item['path'].startswith('__serve_html__/')
+                    ]
                 result = self.roots.result_urls(root, result)
             elif endpoint == 'preview':
                 root, _, path = self.roots.navigation(value('url', '/'))
@@ -576,7 +756,7 @@ class PreviewHTTPRequestHandler(SimpleHTTPRequestHandler):
                     path = value('path')
                 result = root.finder.preview(path, int(value('line', '1')), int(value('column', '0')))
             elif endpoint == 'recent':
-                root, _, _ = self.roots.navigation(value('scope_url', '/'))
+                root = self.roots.root_for_url(value('scope_url', '/'))
                 result = self.roots.result_urls(root, root.history.recent(value('q'), value('kind', 'all')))
             elif endpoint == 'directory':
                 result = self.navigation_directory(value('url', '/'))
@@ -585,6 +765,8 @@ class PreviewHTTPRequestHandler(SimpleHTTPRequestHandler):
                 if not (path.is_file() or path.is_dir()):
                     raise FinderError('Path was not found.', 404)
                 result = {'server_path': os.path.abspath(path)}
+            elif endpoint == 'open':
+                result = self.resolve_open_path(value('path'), value('scope_url', '/'))
             else:
                 raise FinderError('Unknown finder endpoint.', 404)
             status = 200

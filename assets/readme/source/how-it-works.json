@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "docserve Architecture",
+    "output": "how-it-works.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/vimkim/docserve.git",
+      "revision": "88e49484dc18ca2cb5a7a3483f99d1ba54898275"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "browser",
+      "type": "frontend",
+      "label": "Browser Viewer",
+      "sublabel": "Listing, Markdown, HTML",
+      "pos": [40, 40],
+      "size": [170, 64],
+      "sources": [
+        { "path": "src/html_serve/assets/viewer.js", "line": 1, "end_line": 144 }
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "backend",
+      "label": "docserve CLI",
+      "sublabel": "Port & IPv4 discovery",
+      "pos": [40, 210],
+      "size": [170, 64],
+      "sources": [
+        { "path": "src/html_serve/cli.py", "line": 751, "end_line": 825 }
+      ]
+    },
+    {
+      "id": "handler",
+      "type": "backend",
+      "label": "HTTP Handler",
+      "sublabel": "Routes & JSON API",
+      "pos": [320, 125],
+      "size": [170, 64],
+      "sources": [
+        { "path": "src/html_serve/cli.py", "line": 265, "end_line": 469 },
+        { "path": "src/html_serve/cli.py", "line": 550, "end_line": 594 }
+      ]
+    },
+    {
+      "id": "roots",
+      "type": "backend",
+      "label": "DocumentRoots",
+      "sublabel": "Git & auto-mount roots",
+      "pos": [610, 40],
+      "size": [180, 64],
+      "sources": [
+        { "path": "src/html_serve/paths.py", "line": 23, "end_line": 166 }
+      ]
+    },
+    {
+      "id": "finder",
+      "type": "backend",
+      "label": "Finder",
+      "sublabel": "fd, rg, find scans",
+      "pos": [610, 130],
+      "size": [180, 64],
+      "sources": [
+        { "path": "src/html_serve/finder.py", "line": 260, "end_line": 375 }
+      ]
+    },
+    {
+      "id": "history",
+      "type": "database",
+      "label": "VisitHistory",
+      "sublabel": "Per-root JSON cache",
+      "pos": [610, 220],
+      "size": [180, 64],
+      "sources": [
+        { "path": "src/html_serve/history.py", "line": 19, "end_line": 124 }
+      ]
+    },
+    {
+      "id": "gitcompare",
+      "type": "backend",
+      "label": "GitCompare",
+      "sublabel": "Revision diff & blobs",
+      "pos": [610, 310],
+      "size": [180, 64],
+      "sources": [
+        { "path": "src/html_serve/git_compare.py", "line": 1, "end_line": 157 }
+      ]
+    }
+  ],
+  "connections": [
+    { "id": "cli-to-handler", "from": "cli", "to": "handler", "label": "bind port", "variant": "emphasis" },
+    { "id": "browser-to-handler", "from": "browser", "to": "handler", "label": "HTTP + JSON", "variant": "emphasis" },
+    { "id": "handler-to-roots", "from": "handler", "to": "roots", "label": "resolve path" },
+    { "id": "handler-to-finder", "from": "handler", "to": "finder", "label": "search" },
+    { "id": "handler-to-history", "from": "handler", "to": "history", "label": "visits" },
+    { "id": "handler-to-git", "from": "handler", "to": "gitcompare", "label": "revisions", "variant": "dashed" }
+  ]
+}

@@ -20,18 +20,30 @@ def _stamp_wheel(wheel_directory, filename):
     built_at = (datetime.fromtimestamp(int(epoch), timezone.utc) if epoch is not None
                 else datetime.now(timezone.utc))
     content = (built_at.isoformat(timespec="seconds").replace("+00:00", "Z") + "\n").encode()
-    digest = base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode()
     wheel = Path(wheel_directory) / filename
+    docs_dir = Path(__file__).resolve().parent / "docs"
+    site_docs = {
+        "html_serve/assets/site-docs/architecture.html": docs_dir / "architecture.html",
+        "html_serve/assets/site-docs/openapi.json": docs_dir / "openapi.json",
+    }
     with tempfile.TemporaryDirectory(dir=wheel.parent) as temporary:
         stamped = Path(temporary) / filename
         with ZipFile(wheel) as source, ZipFile(stamped, "w") as target:
             record = next(name for name in source.namelist() if name.endswith(".dist-info/RECORD"))
             timestamp = record.removesuffix("RECORD") + "build-time.txt"
+            date_time = source.getinfo(record).date_time
+            extra_entries = {timestamp: content}
+            for archive_path, disk_path in site_docs.items():
+                if disk_path.is_file() and archive_path not in source.namelist():
+                    extra_entries[archive_path] = disk_path.read_bytes()
             for entry in source.infolist():
                 if entry.filename != record:
                     target.writestr(entry, source.read(entry))
-            target.writestr(ZipInfo(timestamp, source.getinfo(record).date_time), content)
-            rows = source.read(record) + f"{timestamp},sha256={digest},{len(content)}\n".encode()
+            rows = source.read(record)
+            for archive_path, data in extra_entries.items():
+                target.writestr(ZipInfo(archive_path, date_time), data)
+                digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+                rows += f"{archive_path},sha256={digest},{len(data)}\n".encode()
             target.writestr(source.getinfo(record), rows)
         stamped.replace(wheel)
     return filename

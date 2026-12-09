@@ -118,6 +118,20 @@ class DocumentRoots:
         path = unquote(urlsplit(url).path, errors='surrogatepass')
         return path == FILES_PREFIX.rstrip('/') or path.startswith(FILES_PREFIX)
 
+    def root_for_url(self, url):
+        """Return the DocumentRoot for a URL without requiring the target path to exist."""
+        request = urlsplit(url)
+        decoded = unquote(request.path, errors='surrogatepass')
+        parts = PurePosixPath(decoded).parts[1:]
+        if (request.scheme or request.netloc or not decoded.startswith('/')
+                or '..' in parts or '\x00' in decoded or decoded.startswith('/__serve_html__/')):
+            raise FinderError('Path must be a document URL inside a serving or document root.')
+        if self.is_mounted(url):
+            if len(parts) < 2:
+                raise FinderError('Document directory was not found.', 404)
+            return self.mounted.get(parts[1]) or self.restore(parts[1])
+        return self.primary
+
     def navigation(self, url):
         """Return the root, target, and relative path for a document URL."""
         request = urlsplit(url)

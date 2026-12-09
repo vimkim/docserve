@@ -17,7 +17,8 @@
 
   function apply() {
     root.dataset.theme = theme;
-    document.querySelector('meta[name="color-scheme"]').content = theme;
+    const scheme = document.querySelector('meta[name="color-scheme"]');
+    if (scheme) scheme.content = theme;
     updateControl();
   }
   apply();

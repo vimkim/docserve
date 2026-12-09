@@ -1,9 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
   <title>Compare Git versions</title>
+  <script src="/__serve_html__/theme.js"></script>
   <link rel="stylesheet" href="/__serve_html__/compare.css">
   <script type="module" src="/__serve_html__/compare.js"></script>
 </head>
@@ -22,6 +24,7 @@
     <button id="compare-prev" type="button" disabled>Previous change</button>
     <button id="compare-next" type="button" disabled>Next change</button>
     <label><input id="compare-sync" type="checkbox" checked> Sync scrolling</label>
+    <button id="theme-toggle" type="button" aria-pressed="false" hidden>Dark mode</button>
     <span id="compare-status" role="status" aria-live="polite">Loading history...</span>
   </header>
   <p class="description">Rendered content comparison. Styles, images, canvas, and pixels are not compared. Relative historical assets use the selected commit. Up to 100 first-parent file revisions are available.</p>

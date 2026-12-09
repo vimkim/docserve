@@ -390,7 +390,10 @@ test('copy paths work on insecure HTTP and offer manual copying when the browser
     await reader.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('Permission denied'); } } }); });
     await reader.locator('#document-banner .copy-path-button').click();
     await reader.locator('.copy-path-status').waitFor();
-  } finally { await context.close(); }
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await context.close();
+  }
 });
 
 test("finder previews fuzzy file paths and navigates directories with the keyboard", async () => {
@@ -1759,4 +1762,126 @@ test("comparison ruler follows visual order and covers tall changed blocks", asy
     assert.equal(await page.locator("#compare-status").innerText(), "Change 1 of 2.");
     assert.equal(await tall.getAttribute("aria-current"), "true");
   } finally { await page.close(); }
+});
+
+
+test("inline open-path navigates on paste without clicking and shows errors for missing paths", async () => {
+  const page = await browser.newPage({ colorScheme: "dark", viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  try {
+    await page.goto(baseURL);
+    const input = page.locator("#open-path-input");
+    await input.waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+
+    await input.evaluate((el, text) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, path.join(directory, "missing-open-target.md"));
+    await page.locator("#open-path-error").waitFor({ state: "visible" });
+    assert.match(await page.locator("#open-path-error").innerText(), /not found/i);
+
+    await Promise.all([
+      page.waitForURL(url => url.pathname === "/plain.md"),
+      input.evaluate((el, text) => {
+        el.value = "";
+        const data = new DataTransfer();
+        data.setData("text/plain", text);
+        el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      }, path.join(directory, "plain.md")),
+    ]);
+    await ready(page);
+
+    await page.goto(baseURL);
+    await Promise.all([
+      page.waitForURL(url => url.pathname === "/nested/"),
+      input.evaluate((el, text) => {
+        const data = new DataTransfer();
+        data.setData("text/plain", text);
+        el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      }, path.join(directory, "nested")),
+    ]);
+
+    await page.goto(baseURL);
+    await page.locator("#open-path-input").fill("plain.md");
+    await Promise.all([
+      page.waitForURL(url => url.pathname === "/plain.md"),
+      page.locator("#open-path-input").press("Enter"),
+    ]);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+
+test("directory listing, HTML viewer, compare, and /architecture default to light theme and toggle dark", async () => {
+  const page = await browser.newPage({ colorScheme: "dark" });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  try {
+    await page.goto(baseURL);
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+    const toggle = page.getByRole("button", { name: "Dark mode", exact: true });
+    await toggle.click();
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+    await page.reload();
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+    await page.getByRole("button", { name: "Find files", exact: true }).click();
+    assert.equal(await page.locator("#finder").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(13, 17, 23)");
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await toggle.click();
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+
+    await page.goto(baseURL + "existing.html");
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+    await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+    await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+
+    await openComparison(page, "nested.html");
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+
+    await page.goto(baseURL + "architecture");
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+
+test("sandboxed HTML iframe links navigate top-level cleanly and non-JSON search errors show HTTP status", async () => {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  try {
+    await page.route("**/existing.html*__docserve_standalone=1*", async route => {
+      const response = await route.fetch();
+      const headers = { ...response.headers(), "content-security-policy": "sandbox allow-scripts; default-src 'self' 'unsafe-inline'" };
+      await route.fulfill({ response, headers });
+    });
+    await page.goto(baseURL + "existing.html");
+    await page.getByRole("button", { name: "Directory listing", exact: true }).click();
+    const link = page.locator("#directory-entries a", { hasText: "plain.md" });
+    await link.waitFor();
+    await Promise.all([
+      page.waitForURL(url => url.pathname === "/plain.md"),
+      link.click(),
+    ]);
+    await ready(page);
+    assert.deepEqual(errors, []);
+
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.goto(baseURL);
+    await page.route("**/__serve_html__/api/search*", route => route.fulfill({
+      status: 503,
+      contentType: "text/plain",
+      body: "Service Unavailable",
+    }));
+    await page.getByRole("button", { name: "Find files", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector("#finder-status").textContent.includes("Request failed (503)."));
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await page.close();
+  }
 });

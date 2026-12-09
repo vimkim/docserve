@@ -25,8 +25,18 @@ class VisitHistory:
         self.path = cache / 'html-serve' / 'visits' / (identity + '.json')
         self.memory = []
         self.unsaved = {}
-        self.warning = ''
+        self.read_warning = ''
+        self.save_warning = ''
         self.lock = threading.Lock()
+
+    @property
+    def warning(self):
+        return self.save_warning or self.read_warning
+
+    @warning.setter
+    def warning(self, value):
+        self.read_warning = ''
+        self.save_warning = value
 
     @contextmanager
     def disk_lock(self):
@@ -43,13 +53,16 @@ class VisitHistory:
             with self.path.open('rb') as stream:
                 document = json.loads(stream.read(1024 * 1024))
         except FileNotFoundError:
+            self.read_warning = ''
             return []
         except (ValueError, UnicodeDecodeError):
-            self.warning = 'Unreadable history cache. New visits will replace it.'
+            self.read_warning = 'Unreadable history cache. New visits will replace it.'
             return []
-        entries = document.get('entries', []) if isinstance(document, dict) else []
-        if not isinstance(entries, list):
+        if not isinstance(document, dict) or not isinstance(document.get('entries', []), list):
+            self.read_warning = 'Unreadable history cache. New visits will replace it.'
             return []
+        self.read_warning = ''
+        entries = document.get('entries', [])
         valid = []
         for entry in entries[:100]:
             if not isinstance(entry, dict):
@@ -87,9 +100,9 @@ class VisitHistory:
                     self.memory = self.merge(self.read(), self.unsaved.values())
                     self.save(self.memory)
                     self.unsaved.clear()
-                    self.warning = ''
+                    self.save_warning = ''
             except OSError:
-                self.warning = 'History cannot be saved. Recent visits remain available for this server session.'
+                self.save_warning = 'History cannot be saved. Recent visits remain available for this server session.'
 
     @staticmethod
     def merge(stored, unsaved):
@@ -105,10 +118,17 @@ class VisitHistory:
             raise FinderError('Recent visit type must be all, file, or directory.')
         with self.lock:
             try:
-                with self.disk_lock():
-                    self.memory = self.merge(self.read(), self.unsaved.values())
+                try:
+                    with self.disk_lock():
+                        stored = self.read()
+                except OSError:
+                    # Fall back to lock-free atomic reads when the cache dir or .lock is read-only.
+                    stored = self.read()
+                self.memory = self.merge(stored, self.unsaved.values())
+                if not self.unsaved:
+                    self.save_warning = ''
             except OSError:
-                self.warning = 'History cannot be loaded. Showing visits from this server session.'
+                self.read_warning = 'History cannot be loaded. Showing visits from this server session.'
             results = []
             for entry in self.memory:
                 path, entry_kind = entry['path'], entry['kind']

@@ -1,96 +1,40 @@
-# docserve
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/hero-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/hero-light.svg">
+    <img src="./assets/readme/hero-light.svg" width="100%" alt="docserve: SSH와 LAN 환경용 HTML 및 Markdown 미리보기 서버">
+  </picture>
+</p>
 
-[English](README.md) · **한국어** · [명령어 가이드 (English)](docs/guide.md)
+<p align="center"><a href="./README.md">English</a> · <strong>한국어</strong> · <a href="./docs/guide.md">명령어 가이드 (English)</a></p>
 
-> AI가 문서를 만들면, 이제 편하게 읽으세요.
-
-SSH 서버에 있는 HTML과 Markdown을 명령 하나로 열어 보세요.
-기억하기 쉬운 빈 포트를 고르고, 접속 주소를 찾아 주고,
-주변 파일까지 함께 둘러볼 수 있게 해 줍니다.
-
-![SSH 터미널에서 docserve docs/review.md를 실행한 뒤, 브라우저에서 문서와 주변 파일 목록을 여는 흐름.](docs/assets/readme-workflow.svg)
+`docserve`는 원격 SSH 서버에 있는 HTML과 Markdown 문서를 명령 하나로 Tailscale, VPN, LAN에서 열어 주는 도구입니다. 비어 있는 4자리 포트를 자동으로 잡고, 렌더링 에셋을 로컬 번들에 담아 CDN 없이 동작하며, 문서가 속한 Git 저장소의 주변 파일까지 함께 보여 줍니다.
 
 > [!WARNING]
 > **개발 용도로만 사용하세요. 프로덕션 서비스에는 사용하지 마세요.**
 > 파일이나 디렉터리를 지정하면 숨김 파일과 민감한 파일을 포함한 Git 저장소 전체가 노출될 수 있습니다.
-> 절대 파일시스템 URL은 추가 옵션 없이 서빙 루트 밖의 파일과 디렉터리에도 접근할 수 있습니다.
+> 절대 파일시스템 URL은 별도 옵션 없이 서빙 루트 밖의 파일과 디렉터리에도 접근할 수 있습니다.
 > 서버 프로세스가 읽을 수 있는 파일은 숨김 파일과 민감한 파일을 포함해 노출될 수 있습니다.
-> 심볼릭 링크를 통해 서빙 디렉터리 밖의 파일도 노출될 수 있습니다.
+> 심볼릭 링크를 따라 서빙 디렉터리 밖의 파일도 노출될 수 있습니다.
 > 기본적으로 모든 IPv4 인터페이스에서 접속을 받으며, 인증이나 TLS를 제공하지 않습니다.
-> 서버에 접근할 수 있는 사람은 서빙 중인 파일을 읽을 수 있으므로 신뢰할 수 있는 개발 네트워크에서만 사용하세요.
+> 서버에 접속할 수 있는 사람은 서빙 중인 파일을 읽을 수 있으므로 신뢰할 수 있는 개발 네트워크에서만 사용하세요.
 > 로컬 접근에는 `--bind 127.0.0.1`로 실행한 뒤 SSH 터널로 접속하세요. `-d`는 주 디렉터리를 지정하며 절대 경로 접근을 제한하지 않습니다.
 
-## 왜 만들었나요?
+## 동작 방식
 
-AI 에이전트는 읽어 볼 만한 문서를 많이 만들어 줍니다.
-코드 설명, 설계 노트, 작업 계획, 다이어그램까지 Markdown이나 HTML로 남깁니다.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/how-it-works-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/how-it-works-light.svg">
+    <img src="./assets/readme/how-it-works-light.svg" width="100%" alt="docserve 아키텍처: CLI, HTTP 핸들러, DocumentRoots, Finder, VisitHistory, GitCompare">
+  </picture>
+</p>
 
-그런데 저는 대부분 원격 SSH 서버에서 작업합니다.
-새 문서가 생길 때마다 파일을 찾고, 서버를 띄우고, 포트를 고르고,
-어느 주소로 접속할지 확인해야 했습니다.
-여러 세션과 프로젝트를 오가다 보니 이 작은 수고가 계속 반복됐습니다.
+`docserve`는 지정한 파일이나 디렉터리의 Git 루트를 찾고, `ip -j address show`로 활성 IPv4 주소를 수집한 뒤 빈 4자리 포트에서 `ThreadingHTTPServer`를 실행합니다. `PreviewHTTPRequestHandler`는 바로 붙여넣어 여는 경로 입력창이 포함된 디렉터리 목록과 함께, 번들된 `marked`·`katex`·`mermaid` 기반 Markdown 뷰어, 샌드박스 HTML 뷰어, 검색·방문 기록·Git 비교 API를 제공합니다. 서버가 실행 중일 때 `/architecture`에서 아키텍처 설명 페이지를, `/api-docs`에서 대화형 OpenAPI 3.1 문서를 열 수 있습니다.
 
-돌아보면 제 작업 흐름은 **문서 생성 → 서빙 → 읽기 → 반복**이었습니다.
-이 흐름을 편하게 이어 줄 작은 명령 하나와 간단한 에이전트 스킬이면
-충분하겠다고 생각했습니다.
+## 빠른 시작
 
-그래서 `docserve`를 만들었습니다.
-제 환경에서는 에이전트가 문서를 만든 뒤 스킬을 통해 실행할 명령을 알려 줍니다.
-저는 SSH 터미널에서 그 명령을 실행하고, 제 컴퓨터에서 출력된 링크를 열어 읽습니다.
-
-## 파일 하나를 지정하면, 주변 맥락도 함께
-
-```sh
-docserve docs/review.md
-```
-
-Tailscale을 사용할 때의 링크 예시입니다. 실제 주소와 빈 포트는 환경에 따라 달라집니다.
-
-```text
-Root directory:
-- http://100.64.0.12:7777/ — Tailscale
-
-Selected path:
-- http://100.64.0.12:7777/docs/review.md — Tailscale
-```
-
-문서 링크로 바로 읽거나, 루트 목록에서 주변 파일을 둘러보세요.
-읽는 동안 명령을 실행 상태로 두고, 다 읽으면 **Ctrl+C**로 종료합니다.
-접속할 컴퓨터에서 출력된 주소에 접근할 수 있어야 합니다.
-같은 LAN이나 VPN으로 연결된 환경에서 사용할 수 있습니다.
-
-자주 신경 쓰던 일은 명령에 맡길 수 있습니다.
-
-- **기억하기 쉬운 포트.** `7777`, `8888`, `9999` 같은 포트부터 시도합니다.
-  사용 중인 포트는 건너뛰고, 선택한 포트는 서버가 계속 점유합니다.
-  여러 세션에서 실행해도 서로 다른 빈 포트를 사용합니다.
-- **문서가 속한 프로젝트.** 파일이나 디렉터리를 지정하면 Git 저장소 루트를 찾습니다.
-  관련 문서를 둘러보고 상대 경로로 연결된 문서와 리소스에도 접근할 수 있습니다.
-  Git 저장소 밖에서는 지정한 디렉터리나 파일의 상위 디렉터리를 사용합니다.
-- **접속할 수 있는 주소.** 활성 Tailscale, VPN, LAN의 IPv4 주소를 찾아
-  루트 목록과 선택한 문서의 링크를 출력합니다.
-- **바로 읽을 수 있는 문서.** HTML은 HTML로 열립니다.
-  Markdown은 표, Mermaid 다이어그램, 수식, SVG 이미지와 라이트/다크 테마를 지원합니다.
-  렌더러와 폰트를 함께 제공하므로 미리보기에 CDN이 필요하지 않습니다.
-
-파일 목록에서는 **Title**, **Created**, **Modified** 헤더를 눌러 정렬할 수 있습니다.
-터미널로 돌아가지 않고 다른 문서도 이어서 열어 보세요.
-
-HTML과 Markdown을 열면 상단에 작은 배너가 표시됩니다. **Directory listing**으로
-파일 탐색 창을 열고, **Compact view**로 플로팅 컨트롤로 전환할 수 있습니다.
-플로팅 컨트롤에서도 별도의 디렉터리 팝업을 열 수 있으며, **Open standalone**은
-문서를 새 탭에서 엽니다. 자세한 내용은 [문서 탐색 안내](docs/guide.md#document-navigation)를 참고하세요.
-
-**Find files**, **Find contents**, **Find directories**에서 경로나 본문을 검색하고 Markdown과 HTML을 렌더링한 미리보기를 볼 수 있습니다.
-이 검색은 `fd`(또는 `fdfind`)로 범위 전체를 탐색하며, 본문 검색에는 `rg`도 필요합니다.
-**Go to root**는 서빙 루트로 이동합니다. **Recently visited**는 최근 연 파일과 디렉터리를 서버 재시작 후에도 보여 줍니다.
-**Recently updated**는 하위 디렉터리의 파일까지 수정 시각이 최신인 순서로 보여 주며, 기본값이 `.html`과 `.md`인 파일명 필터를 편집하거나 지울 수 있습니다.
-자세한 동작은 [검색과 최근 방문 안내](docs/guide.md#finding-and-revisiting-paths)를 참고하세요.
-
-## SSH 서버에서 시작하기
-
-[uv](https://docs.astral.sh/uv/)와
-[just](https://github.com/casey/just)를 설치한 뒤 실행하세요.
+[uv](https://docs.astral.sh/uv/)와 [just](https://github.com/casey/just)를 설치한 뒤 저장소를 복제하고 CLI 도구를 설치하세요.
 
 ```sh
 git clone https://github.com/vimkim/docserve.git ~/gh/docserve
@@ -98,30 +42,63 @@ cd ~/gh/docserve
 just sync
 ```
 
-`just sync`는 **`docserve`**, **`html-serve`**, **`md-serve`**를 자동으로 설치합니다.
-세 명령은 같은 인자를 받고 HTML과 Markdown을 모두 지원합니다.
-문서의 절대 파일시스템 링크는 다른 저장소를 가리켜도 추가 옵션 없이 열립니다.
-대상 문서가 속한 Git 저장소를 함께 서빙하므로 상대 링크와 이미지도 사용할 수 있습니다.
-기존 `html-serve` 명령도 그대로 사용할 수 있습니다.
+소스를 바꾼 뒤에는 기본 `main` 체크아웃에서 `just sync`를 실행해 `docserve`, `html-serve`, `md-serve`가 `.venv`와 무관한 일반 `uv` 도구로 설치되도록 유지하세요. `just --choose`를 실행하면 `serve`, `serve-dev2`, `test`, `build` 같은 작업을 바로 골라 실행할 수 있습니다.
 
-실행에는 **Python 3.10+**와 Linux **iproute2**(`ip`)가 필요합니다.
-별도 Python 런타임 의존성은 없으며, Node/npm은 개발할 때만 사용합니다.
+현재 디렉터리, Markdown 파일, 또는 HTML 보고서를 여는 기본 명령입니다.
 
 ```sh
-docserve                     # 현재 디렉터리 둘러보기
-docserve docs/review.md      # Git 프로젝트를 루트로 Markdown 읽기
-docserve output/report.html  # 주변 리소스와 함께 HTML 열기
+docserve                     # Browse the current directory
+docserve docs/review.md      # Read Markdown, with its Git project as the root
+docserve output/report.html  # Open HTML with its surrounding assets
 ```
 
-SSH 터미널에서 실행한 뒤, 출력된 URL을 제 컴퓨터의 브라우저에서 엽니다.
-명령은 포그라운드에서 실행됩니다.
-제 작업 흐름에서는 에이전트 스킬이 명령을 제안하지만, 직접 실행해도 됩니다.
+## 실행 예시
 
-## 자세한 사용법
+Tailscale이 켜진 서버에서 `docserve docs/review.md`를 실행하면 루트와 선택한 문서 주소가 바로 출력되며, **Ctrl+C**를 누를 때까지 서버가 유지됩니다.
 
-상세 문서는 [`docs/`](docs/guide.md)에 있습니다. 아래 가이드는 영어로 제공합니다.
+```text
+Serving /home/vimkim/gh/app on port 7777
+
+Then open from your PC:
+
+Root directory:
+- http://100.64.0.12:7777/ — Tailscale
+
+Selected path:
+- http://100.64.0.12:7777/docs/review.md — Tailscale
+
+Press **Ctrl+C** in the SSH terminal when finished.
+```
+
+## 사용법과 주요 기능
+
+- **붙여넣기 즉시 열기.** 모든 디렉터리 목록 상단에 **Open a path** 입력창이 바로 보입니다. 서버 절대 경로, 상대 경로, `file:///` URI를 붙여넣으면 버튼을 누르지 않아도 즉시 이동하며, 필요할 때 외부 Git 루트나 디렉터리를 `/__docserve_fs__/` 아래에 자동 마운트합니다.
+- **디렉터리 목록과 문서 뷰어.** **Title**, **Created**, **Modified** 헤더를 눌러 정렬할 수 있습니다. 문서 화면에는 상단 배너, **Directory listing** 서랍, **Compact view** 플로팅 컨트롤, **Compare with previous Git version**, **Open standalone**, 그리고 `localStorage`에 저장되는 라이트 기본 **Dark mode** 전환 버튼이 있습니다.
+- **검색과 최근 기록.** **Find files**, **Find contents**, **Find directories**, **Recently visited**, **Recently updated**가 서빙 루트나 현재 디렉터리를 탐색합니다(`fd` 또는 `find`, 본문·파일명 필터에는 `rg` 사용). 터미널에서는 `docserve-recent .`(또는 `--json`)으로 같은 `Recently updated` 스캔을 실행할 수 있습니다.
+- **Mermaid 문법·렌더 검사.** `just checker-setup`으로 선택형 헤드리스 Chromium 검사를 설치한 뒤 `docserve-check mermaid document.md --render --json`을 실행하세요. 이후 `just sync`를 다시 실행해도 검사 지원이 유지됩니다.
+- **아키텍처와 API 문서.** 모든 디렉터리 목록 바닥글에서 `/architecture`(라이트 테마 Archify 설명 페이지)와 `/api-docs`(`/openapi.json` 기반 Scalar UI)로 이동할 수 있습니다.
+
+자세한 옵션과 동작은 [`docs/guide.md`](docs/guide.md)(영어)에 정리되어 있습니다.
 
 - [경로 지정, Git 루트 탐색, 디렉터리 둘러보기](docs/guide.md#paths-and-file-selection)
+- [문서 탐색 컨트롤](docs/guide.md#document-navigation)
+- [검색과 최근 방문 기록](docs/guide.md#finding-and-revisiting-paths)
 - [Markdown, Mermaid, 수식, 테마](docs/guide.md#markdown-preview)
 - [포트, 네트워크 주소, 서버 옵션](docs/guide.md#server-options)
-- [개발, 테스트, 번들 리소스](docs/guide.md#source-and-installation)
+- [소스와 설치 구조](docs/guide.md#source-and-installation)
+
+## 개발 및 라이선스
+
+서빙 실행에는 **Python 3.10+**과 Linux **iproute2**(`ip`)가 필요합니다. Python 런타임 의존성은 없으며, Node와 npm은 번들 프런트엔드 에셋 빌드와 Playwright 브라우저 테스트에만 사용합니다.
+
+| 작업 | 명령 | 설명 |
+| --- | --- | --- |
+| 단위 테스트 실행 | `just test` | `tests/` 전체 `unittest` 실행 |
+| 브라우저 테스트 실행 | `just browser-test` | `tests/test_serve_html_browser.mjs` Playwright 검증 |
+| Mermaid 체커 테스트 | `just checker-test` | `docserve[check]` 및 Chromium 필요 |
+| 프런트엔드 벤더 번들 재빌드 | `just assets` | `esbuild`로 `src/html_serve/assets/vendor/` 갱신 |
+| `/architecture` 페이지 재빌드 | `just docs` | `docs/architecture.archify.md`를 `docs/architecture.html`로 빌드 |
+| README 다이어그램 재생성 | `just readme-diagrams` | `assets/readme/how-it-works-{light,dark}.svg` 내보내기 |
+| sdist 및 wheel 빌드 | `just build` | UTC `build-time.txt`와 `site-docs`를 포함해 패키징 |
+
+용어 정의와 패키징 검증 규칙은 [`docs/guide.md`](docs/guide.md)와 [`GLOSSARY.md`](GLOSSARY.md)를 참고하세요.

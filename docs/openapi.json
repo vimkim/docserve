@@ -1,0 +1,257 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "docserve API",
+    "version": "0.1.0",
+    "summary": "Local and LAN development document server JSON endpoints",
+    "description": "HTTP JSON endpoints exposed under `/__serve_html__/api/` by docserve for path resolution, directory listing, file search, previews, visit history, and Git history."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Current docserve server"
+    }
+  ],
+  "components": {
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string" }
+        }
+      },
+      "OpenPathResponse": {
+        "type": "object",
+        "required": ["url", "kind", "server_path"],
+        "properties": {
+          "url": { "type": "string" },
+          "kind": { "type": "string", "enum": ["file", "directory"] },
+          "server_path": { "type": "string" }
+        }
+      },
+      "PathResponse": {
+        "type": "object",
+        "required": ["server_path"],
+        "properties": {
+          "server_path": { "type": "string" }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/__serve_html__/api/search": {
+      "get": {
+        "summary": "Search files, directories, contents, or recently updated documents",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["files", "directories", "contents", "updated"], "default": "files" }
+          },
+          { "name": "q", "in": "query", "schema": { "type": "string", "default": "" } },
+          { "name": "scope_url", "in": "query", "schema": { "type": "string", "default": "/" } },
+          { "name": "scope", "in": "query", "schema": { "type": "string" } },
+          { "name": "root", "in": "query", "schema": { "type": "string", "enum": ["0", "1"] } },
+          { "name": "include", "in": "query", "schema": { "type": "string", "enum": ["0", "1"], "default": "0" } },
+          { "name": "regex", "in": "query", "schema": { "type": "string", "enum": ["0", "1"], "default": "0" } },
+          { "name": "filename", "in": "query", "schema": { "type": "string" } },
+          { "name": "exclude_filename", "in": "query", "schema": { "type": "string", "default": "" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search results",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "400": {
+            "description": "Invalid query or pattern",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "403": {
+            "description": "Unreadable directory or root escape",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "404": {
+            "description": "Scope directory not found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "503": {
+            "description": "Missing scanner binary or scanner failure",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/__serve_html__/api/preview": {
+      "get": {
+        "summary": "Load preview metadata and text lines for a file",
+        "parameters": [
+          { "name": "url", "in": "query", "schema": { "type": "string", "default": "/" } },
+          { "name": "path", "in": "query", "schema": { "type": "string" } },
+          { "name": "line", "in": "query", "schema": { "type": "integer", "default": 1 } },
+          { "name": "column", "in": "query", "schema": { "type": "integer", "default": 0 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview payload",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "400": {
+            "description": "Invalid parameters or path",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "404": {
+            "description": "File not found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/__serve_html__/api/recent": {
+      "get": {
+        "summary": "List recently visited files and directories",
+        "parameters": [
+          { "name": "scope_url", "in": "query", "schema": { "type": "string", "default": "/" } },
+          { "name": "q", "in": "query", "schema": { "type": "string", "default": "" } },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["all", "file", "directory"], "default": "all" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent visit entries",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "400": {
+            "description": "Invalid filter or scope URL",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/__serve_html__/api/directory": {
+      "get": {
+        "summary": "List entries in a directory for the viewer sidebar",
+        "parameters": [
+          { "name": "url", "in": "query", "schema": { "type": "string", "default": "/" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Directory listing JSON",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "404": {
+            "description": "Directory not found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/__serve_html__/api/path": {
+      "get": {
+        "summary": "Resolve a document URL to its absolute server filesystem path",
+        "parameters": [
+          { "name": "url", "in": "query", "schema": { "type": "string", "default": "/" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resolved server path",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PathResponse" } } }
+          },
+          "404": {
+            "description": "Path not found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/__serve_html__/api/git-history": {
+      "get": {
+        "summary": "List Git commit history revisions for a document",
+        "parameters": [
+          { "name": "url", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Git revision history for comparison",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "400": {
+            "description": "Invalid document URL",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/__serve_html__/api/open": {
+      "get": {
+        "summary": "Resolve a pasted or typed server filesystem path to a docserve URL",
+        "parameters": [
+          { "name": "path", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "scope_url", "in": "query", "schema": { "type": "string", "default": "/" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resolved target URL and metadata",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OpenPathResponse" } } }
+          },
+          "400": {
+            "description": "Empty or malformed path",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "403": {
+            "description": "Path outside permitted document root",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "404": {
+            "description": "Path not found on server",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/__serve_html__/api/visit": {
+      "post": {
+        "summary": "Record a document or directory visit from the viewer",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["url"],
+                "properties": {
+                  "url": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Visit recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["recorded"],
+                  "properties": { "recorded": { "type": "boolean" } }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request payload or headers",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "404": {
+            "description": "Visited path not found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    }
+  }
+}

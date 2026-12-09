@@ -3,3 +3,8 @@
 __pycache__/
 *.pyc
 /tools/serve-html-assets/node_modules/
+docs/*.finalize*.json
+docs/*.delivery.json
+assets/readme/source/*.finalize*.json
+assets/readme/source/*.delivery.json
+.archify/

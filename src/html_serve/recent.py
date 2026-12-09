@@ -69,7 +69,13 @@ def main(argv=None):
                          if modified else 'Unavailable')
             name = os.path.join(root_name, entry['path'])
             name = name.replace('\\', '\\\\').replace('\n', r'\n').replace('\r', r'\r').replace('\t', r'\t')
-            print(f'{timestamp}  {name}')
+            line = f'{timestamp}  {name}'
+            try:
+                print(line)
+            except UnicodeEncodeError:
+                sys.stdout.flush()
+                sys.stdout.buffer.write(os.fsencode(line + '\n'))
+                sys.stdout.buffer.flush()
     if not result['scan_complete']:
         print(f'docserve-recent: {result["message"]} Increase --timeout to allow a longer scan.', file=sys.stderr)
     return 0 if result['scan_complete'] else 3

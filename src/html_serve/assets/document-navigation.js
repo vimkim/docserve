@@ -46,7 +46,7 @@ function initialize() {
   let copyURL;
   const header = document.querySelector(".toolbar");
   const nav = header.querySelector("nav");
-  const extras = frame ? [] : [...nav.children].filter(node => node.id === "raw-link" || node.id === "theme-toggle");
+  const extras = [...nav.children].filter(node => node.id === "theme-toggle" || (!frame && node.id === "raw-link"));
   header.id = "document-banner";
   const brand = document.createElement("a");
   brand.className = "docserve-brand";
@@ -174,8 +174,10 @@ function initialize() {
 
   async function api(endpoint, parameters, signal) {
     const response = await fetch(`/__serve_html__/api/${endpoint}?${new URLSearchParams(parameters)}`, { signal, cache: "no-store" });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || `Request failed (HTTP ${response.status}).`);
+    let data = null;
+    try { data = await response.json(); } catch { /* Non-JSON error body from proxy or server. */ }
+    if (!response.ok) throw new Error(data?.error || `Request failed (HTTP ${response.status}).`);
+    if (data === null) throw new Error(`Invalid server response (HTTP ${response.status}).`);
     return data;
   }
 
@@ -195,9 +197,17 @@ function initialize() {
 
   function openFile(event, value) {
     if (!plainClick(event)) return;
-    const close = narrow.matches || view === "compact-directory";
-    if (close) closeDirectory();
+    let canNavigateFrame = false;
     if (frame) {
+      try {
+        canNavigateFrame = Boolean(frame.contentDocument && frame.contentWindow?.location);
+      } catch {
+        canNavigateFrame = false;
+      }
+    }
+    const close = narrow.matches || view === "compact-directory";
+    if (close && canNavigateFrame) closeDirectory();
+    if (canNavigateFrame) {
       event.preventDefault();
       const url = new URL(value, location.href);
       frame.contentWindow.location.assign(/\.html?$/i.test(url.pathname) ? originalURL(url) : url);
@@ -246,7 +256,6 @@ function initialize() {
     const current = ++generation;
     entryList.setAttribute("aria-busy", "true");
     status.textContent = "Loading directory…";
-    tools.dataset.scopeUrl = browsingURL.pathname;
     try {
       const [data, history] = await Promise.all([
         api("directory", { url: browsingURL.pathname }, signal),
@@ -255,6 +264,7 @@ function initialize() {
       if (current !== generation) return;
       directoryData = data;
       browsingURL = new URL(data.url, location.href);
+      tools.dataset.scopeUrl = browsingURL.pathname;
       entries = data.entries;
       visits = history.results;
       filter.value = "";
@@ -265,7 +275,9 @@ function initialize() {
     } catch (error) {
       if (error.name !== "AbortError" && current === generation) {
         entries = [];
+        visits = [];
         entryList.replaceChildren();
+        recentList.replaceChildren();
         status.textContent = `Could not load this directory: ${error.message}`;
       }
     } finally {

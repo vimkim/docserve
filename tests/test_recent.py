@@ -8,9 +8,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SOURCE = Path(__file__).resolve().parents[1] / 'src'
+sys.path.insert(0, str(SOURCE))
+from html_serve import finder as finder_module  # noqa: E402
 
 
 class RecentCLI(unittest.TestCase):
@@ -286,3 +289,48 @@ class RecentCLI(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertEqual(result.stdout, '')
             self.assertIn('scanner failure', result.stderr)
+
+    def test_root_ignore_and_find_permission_denied_fallback_and_strict_utf8_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'good.md').write_text('ok', encoding='utf-8')
+            locked = root / 'locked'
+            locked.mkdir()
+            (locked / 'secret.md').write_text('hidden', encoding='utf-8')
+            locked.chmod(0o000)
+            try:
+                if os.geteuid() != 0:
+                    env = self.find_environment(Path(temp) / 'bin')
+                    result = self.run_recent(root, '--json', env=env)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual([entry['path'] for entry in json.loads(result.stdout)['results']], ['good.md'])
+
+                unusual = os.fsdecode(b'bad-\xff.md')
+                (root / unusual).write_text('raw', encoding='utf-8')
+                strict = subprocess.run(
+                    [sys.executable, '-B', '-m', 'html_serve.recent', str(root), '--filename', ''],
+                    env={**os.environ, 'PYTHONPATH': str(SOURCE), 'PYTHONIOENCODING': 'utf-8'},
+                    capture_output=True, timeout=10,
+                )
+                self.assertEqual(strict.returncode, 0, strict.stderr)
+                self.assertIn(b'bad-\xff.md', strict.stdout)
+            finally:
+                locked.chmod(0o755)
+
+        commands = []
+
+        def record_command(finder_self, command, deadline, label, **kwargs):
+            commands.append(command)
+            if False:
+                yield
+
+        with patch.object(finder_module.Finder, 'scan_paths', record_command):
+            list(finder_module.Finder('/').updated_entries('/', False, r'\.(html|md)$', 9e9))
+        self.assertTrue(commands)
+        cmd = commands[0]
+        if os.path.basename(cmd[0]) in ('fd', 'fdfind'):
+            self.assertIn('--ignore-file', cmd)
+            self.assertIn(str(finder_module.ROOT_IGNORE), cmd)
+        else:
+            self.assertIn('./var', cmd)
+            self.assertIn('./proc', cmd)

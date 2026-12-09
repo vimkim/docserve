@@ -59,6 +59,10 @@ class BuildMetadata(unittest.TestCase):
                     if asset.is_file():
                         name = asset.relative_to(ROOT / "src").as_posix()
                         self.assertEqual(archive.read(name), asset.read_bytes(), name)
+                for doc_name in ("architecture.html", "openapi.json"):
+                    doc_path = ROOT / "docs" / doc_name
+                    archive_name = f"html_serve/assets/site-docs/{doc_name}"
+                    self.assertEqual(archive.read(archive_name), doc_path.read_bytes(), archive_name)
 
             virtualenv = Path(temporary) / "venv"
             self.run_command(sys.executable, "-m", "venv", "--without-pip", str(virtualenv))

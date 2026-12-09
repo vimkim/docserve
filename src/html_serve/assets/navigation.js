@@ -103,8 +103,10 @@ function startProgress() {
 
 async function api(endpoint, parameters, signal) {
   const response = await fetch(`/__serve_html__/api/${endpoint}?${new URLSearchParams(parameters)}`, { signal });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+  let data = null;
+  try { data = await response.json(); } catch { /* Non-JSON error body from proxy or server. */ }
+  if (!response.ok) throw new Error(data?.error || `Request failed (${response.status}).`);
+  if (data === null) throw new Error(`Invalid server response (${response.status}).`);
   return data;
 }
 
@@ -372,3 +374,60 @@ dialog.addEventListener("close", () => {
   resetPreview();
   opener?.focus();
 });
+
+const openForm = document.getElementById("open-path-form");
+if (openForm) {
+  const openInput = document.getElementById("open-path-input");
+  const openError = document.getElementById("open-path-error");
+  let openAbort, openGeneration = 0;
+
+  const setOpenError = (message) => {
+    openError.textContent = message;
+    openError.hidden = !message;
+  };
+
+  async function openPath(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setOpenError("Enter a file or directory path on this server.");
+      openInput.focus();
+      return;
+    }
+    setOpenError("");
+    openAbort?.abort();
+    openAbort = new AbortController();
+    const current = ++openGeneration;
+    try {
+      const data = await api("open", {
+        path: trimmed,
+        scope_url: tools.dataset.scopeUrl || location.pathname,
+      }, openAbort.signal);
+      if (current === openGeneration) location.assign(data.url);
+    } catch (error) {
+      if (error.name !== "AbortError" && current === openGeneration) {
+        setOpenError(error.message);
+        openInput.focus();
+      }
+    }
+  }
+
+  openInput.addEventListener("paste", event => {
+    const pasted = event.clipboardData?.getData("text");
+    if (typeof pasted !== "string") return;
+    const start = openInput.selectionStart ?? openInput.value.length;
+    const end = openInput.selectionEnd ?? openInput.value.length;
+    const next = (openInput.value.slice(0, start) + pasted + openInput.value.slice(end)).trim();
+    event.preventDefault();
+    openInput.value = next;
+    void openPath(next);
+  });
+
+  openInput.addEventListener("input", () => {
+    if (!openError.hidden) setOpenError("");
+  });
+
+  openForm.addEventListener("submit", event => {
+    event.preventDefault();
+    void openPath(openInput.value);
+  });
+}
