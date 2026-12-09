@@ -501,7 +501,9 @@ environment, then run `python -m playwright install chromium --only-shell` with
 that environment's interpreter. See Playwright's
 [installation instructions](https://playwright.dev/python/docs/library) for
 browser system requirements. `SERVE_HTML_CHROMIUM_EXECUTABLE` can select an
-existing compatible Chromium binary. All checker launches are headless.
+existing compatible Chromium binary; when it already points to an executable
+binary, `just sync` and `just checker-setup` skip downloading Chromium. All
+checker launches are headless.
 
 Checks never install dependencies or download a renderer. They serve in-memory
 document snapshots and installed package assets on a temporary loopback port,

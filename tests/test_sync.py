@@ -77,8 +77,11 @@ class JustSyncTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
-    def run_just(self, cwd, recipe):
+    def run_just(self, cwd, recipe, extra_env=None):
         env = dict(os.environ)
+        env.pop("SERVE_HTML_CHROMIUM_EXECUTABLE", None)
+        if extra_env:
+            env.update(extra_env)
         env["PATH"] = f"{self.stub_bin}:{env.get('PATH', '')}"
         env["TEST_TOOL_DIR"] = str(self.tool_dir)
         env["TEST_LOG"] = str(self.log_file)
@@ -125,6 +128,81 @@ class JustSyncTests(unittest.TestCase):
         self.assertEqual(
             self.read_calls(),
             [
+                "uv tool install --reinstall .[check]",
+                "uv tool dir",
+                "playwright install chromium --only-shell",
+            ],
+        )
+
+    def make_fake_chrome(self, name="chrome", executable=True):
+        chrome = self.root / name
+        chrome.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        chrome.chmod(0o755 if executable else 0o644)
+        return chrome
+
+    def test_sync_skips_chromium_download_when_shared_executable_set(self):
+        pw_bin = self.tool_dir / "docserve/bin"
+        pw_bin.mkdir(parents=True)
+        pw = pw_bin / "playwright"
+        pw.write_text("#!/bin/sh\nprintf 'playwright %s\\n' \"$*\" >> \"$TEST_LOG\"\n", encoding="utf-8")
+        pw.chmod(0o755)
+        chrome = self.make_fake_chrome()
+
+        result = self.run_just(
+            self.repo,
+            "sync",
+            extra_env={"SERVE_HTML_CHROMIUM_EXECUTABLE": str(chrome)},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("skipping Chromium download", result.stdout)
+        self.assertEqual(
+            self.read_calls(),
+            [
+                "uv tool dir",
+                "uv tool install --reinstall .[check]",
+            ],
+        )
+
+    def test_checker_setup_skips_chromium_download_when_shared_executable_set(self):
+        chrome = self.make_fake_chrome()
+        result = self.run_just(
+            self.repo,
+            "checker-setup",
+            extra_env={"SERVE_HTML_CHROMIUM_EXECUTABLE": str(chrome)},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("skipping Chromium download", result.stdout)
+        self.assertEqual(
+            self.read_calls(),
+            [
+                "uv tool install --reinstall .[check]",
+                "uv tool dir",
+            ],
+        )
+
+    def test_checker_setup_downloads_chromium_when_executable_env_invalid(self):
+        missing = self.root / "does-not-exist"
+        result_missing = self.run_just(
+            self.repo,
+            "checker-setup",
+            extra_env={"SERVE_HTML_CHROMIUM_EXECUTABLE": str(missing)},
+        )
+        self.assertEqual(result_missing.returncode, 0, result_missing.stdout + result_missing.stderr)
+
+        non_exec = self.make_fake_chrome(name="non-exec-chrome", executable=False)
+        result_non_exec = self.run_just(
+            self.repo,
+            "checker-setup",
+            extra_env={"SERVE_HTML_CHROMIUM_EXECUTABLE": str(non_exec)},
+        )
+        self.assertEqual(result_non_exec.returncode, 0, result_non_exec.stdout + result_non_exec.stderr)
+
+        self.assertEqual(
+            self.read_calls(),
+            [
+                "uv tool install --reinstall .[check]",
+                "uv tool dir",
+                "playwright install chromium --only-shell",
                 "uv tool install --reinstall .[check]",
                 "uv tool dir",
                 "playwright install chromium --only-shell",
