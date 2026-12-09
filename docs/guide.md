@@ -251,8 +251,12 @@ shows the selected path for manual copying.
 returns to the banner. The floating controls have their own **Directory listing**
 button, which opens a floating directory popup. Closing that popup returns to
 the floating controls. These switches keep the current document loaded, including
-its scroll position and interactive state. Each newly opened top-level document
-starts with the banner; navigation state is not saved in browser storage.
+its scroll position and interactive state. On desktop viewports, opening the
+**Directory listing** sidebar persists its open state, custom width, sort
+order, and same-directory scroll position in `sessionStorage` for the current
+browser tab across document navigations until closed. Compact view and
+narrow-screen drawers start closed on new top-level document loads, and when
+browser storage is unavailable the sidebar still works per page.
 
 The pane pins **Full directory listing**, **Go to root**, the finder buttons,
 **Parent directory**, **Filter this directory**, and the sort controls at the

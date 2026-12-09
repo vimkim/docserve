@@ -8,6 +8,25 @@ const embedded = window.frameElement?.hasAttribute("data-docserve-document");
 const sortDefaults = { title: "asc", created: "desc", modified: "desc" };
 const minPaneWidth = 280;
 const minReaderWidth = 320;
+const paneStorageKey = "serve-html.directory-pane.v1";
+
+function readPaneState() {
+  const defaults = { open: false, width: null, sortMode: "modified", sortOrder: sortDefaults.modified, scrollPath: null, scrollTop: 0 };
+  try {
+    const raw = sessionStorage.getItem(paneStorageKey);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return defaults;
+    const sortMode = Object.hasOwn(sortDefaults, parsed.sortMode) ? parsed.sortMode : "modified";
+    const sortOrder = parsed.sortOrder === "asc" || parsed.sortOrder === "desc" ? parsed.sortOrder : sortDefaults[sortMode];
+    const width = typeof parsed.width === "number" && Number.isFinite(parsed.width) && parsed.width > 0 ? parsed.width : null;
+    const scrollPath = typeof parsed.scrollPath === "string" ? parsed.scrollPath : null;
+    const scrollTop = typeof parsed.scrollTop === "number" && Number.isFinite(parsed.scrollTop) && parsed.scrollTop >= 0 ? parsed.scrollTop : 0;
+    return { open: parsed.open === true, width, sortMode, sortOrder, scrollPath, scrollTop };
+  } catch {
+    return defaults;
+  }
+}
 
 function originalURL(value) {
   const url = documentURL(value);
@@ -59,14 +78,17 @@ if (window.frameElement?.hasAttribute("data-docserve-preview")) {
 }
 
 function initialize() {
+  const savedState = readPaneState();
   let view = "banner";
+  let persistedOpen = savedState.open;
   let currentURL = documentURL(location.href);
   let browsingURL = new URL("./", currentURL);
   let directoryData, entries = [], visits = [], request, generation = 0;
   let finderLoaded = false;
   let copyURL;
-  let sortMode = "modified", sortOrder = sortDefaults.modified;
-  let customPaneWidth = null;
+  let sortMode = savedState.sortMode, sortOrder = savedState.sortOrder;
+  let customPaneWidth = savedState.width;
+  let pendingScroll = savedState.open && savedState.scrollPath ? { path: savedState.scrollPath, top: savedState.scrollTop } : null;
   const header = document.querySelector(".toolbar");
   const nav = header.querySelector("nav");
   const extras = [...nav.children].filter(node => node.id === "theme-toggle" || (!frame && node.id === "raw-link"));
@@ -159,9 +181,23 @@ function initialize() {
   const recentList = document.getElementById("directory-recent");
   const tools = document.getElementById("navigation-tools");
   const sortButtons = [...pane.querySelectorAll(".directory-sort button[data-sort]")];
+  const scrollContainer = pane.querySelector(".directory-scroll");
   const resizeHandle = document.getElementById("directory-resize-handle");
   const narrow = matchMedia("(max-width: 800px)");
   const isOpen = () => view === "directory" || view === "compact-directory";
+
+  function savePaneState({ includeScroll = false } = {}) {
+    try {
+      sessionStorage.setItem(paneStorageKey, JSON.stringify({
+        open: persistedOpen,
+        width: customPaneWidth,
+        sortMode,
+        sortOrder,
+        scrollPath: includeScroll ? browsingURL.pathname : null,
+        scrollTop: includeScroll ? scrollContainer.scrollTop : 0,
+      }));
+    } catch { /* Storage policy must not break document navigation. */ }
+  }
 
   function maxPaneWidth() {
     return Math.max(minPaneWidth, window.innerWidth - minReaderWidth);
@@ -179,7 +215,7 @@ function initialize() {
     resizeHandle.setAttribute("aria-valuenow", String(clampPaneWidth(current)));
   }
 
-  function applyPaneWidth(px) {
+  function applyPaneWidth(px, { persist = false } = {}) {
     if (px === null) {
       customPaneWidth = null;
       document.documentElement.style.removeProperty("--directory-pane-width");
@@ -188,6 +224,7 @@ function initialize() {
       document.documentElement.style.setProperty("--directory-pane-width", `${customPaneWidth}px`);
     }
     syncResizeAttributes();
+    if (persist) savePaneState();
   }
 
   function updateLayout() {
@@ -207,12 +244,21 @@ function initialize() {
     else if (view === "directory") syncResizeAttributes();
   }
 
-  function changeView(next) {
+  function changeView(next, { focus = true, persist = true } = {}) {
     view = next;
     updateLayout();
+    if (persist) {
+      if (next === "directory" && !narrow.matches) {
+        persistedOpen = true;
+        savePaneState();
+      } else if (next === "banner" || next === "compact") {
+        persistedOpen = false;
+        savePaneState();
+      }
+    }
     if (isOpen()) {
       void loadDirectory();
-      filter.focus();
+      if (focus) filter.focus();
       if (!finderLoaded) {
         finderLoaded = true;
         import("./navigation.js").catch(() => { finderLoaded = false; });
@@ -279,6 +325,9 @@ function initialize() {
     }
     const close = narrow.matches || view === "compact-directory";
     if (close && canNavigateFrame) closeDirectory();
+    if (!canNavigateFrame && view === "directory" && !narrow.matches) {
+      savePaneState({ includeScroll: true });
+    }
     if (canNavigateFrame) {
       event.preventDefault();
       const url = new URL(value, location.href);
@@ -405,6 +454,12 @@ function initialize() {
       document.getElementById("directory-up").disabled = data.parent === null;
       document.getElementById("full-directory-link").href = data.url;
       renderEntries();
+      if (pendingScroll) {
+        if (pendingScroll.path === browsingURL.pathname) {
+          scrollContainer.scrollTop = pendingScroll.top;
+        }
+        pendingScroll = null;
+      }
     } catch (error) {
       if (error.name !== "AbortError" && current === generation) {
         entries = [];
@@ -450,11 +505,12 @@ function initialize() {
     if (event?.pointerId !== undefined) {
       try { resizeHandle.releasePointerCapture?.(event.pointerId); } catch { /* Ignore already-released pointer. */ }
     }
+    savePaneState();
   }
   resizeHandle.addEventListener("pointerup", stopResize);
   resizeHandle.addEventListener("pointercancel", stopResize);
   resizeHandle.addEventListener("dblclick", () => {
-    if (view === "directory" && !narrow.matches) applyPaneWidth(null);
+    if (view === "directory" && !narrow.matches) applyPaneWidth(null, { persist: true });
   });
   resizeHandle.addEventListener("keydown", event => {
     if (view !== "directory" || narrow.matches) return;
@@ -462,19 +518,19 @@ function initialize() {
     const current = customPaneWidth ?? pane.getBoundingClientRect().width;
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      applyPaneWidth(current - step);
+      applyPaneWidth(current - step, { persist: true });
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
-      applyPaneWidth(current + step);
+      applyPaneWidth(current + step, { persist: true });
     } else if (event.key === "Home") {
       event.preventDefault();
-      applyPaneWidth(minPaneWidth);
+      applyPaneWidth(minPaneWidth, { persist: true });
     } else if (event.key === "End") {
       event.preventDefault();
-      applyPaneWidth(maxPaneWidth());
+      applyPaneWidth(maxPaneWidth(), { persist: true });
     } else if (event.key === "Enter" || event.key === "0") {
       event.preventDefault();
-      applyPaneWidth(null);
+      applyPaneWidth(null, { persist: true });
     }
   });
 
@@ -487,6 +543,7 @@ function initialize() {
         sortOrder = sortDefaults[nextMode];
       }
       renderEntries();
+      savePaneState();
     });
   }
 
@@ -508,6 +565,11 @@ function initialize() {
     if (view === "directory") {
       if (customPaneWidth !== null) applyPaneWidth(customPaneWidth);
       else syncResizeAttributes();
+    }
+  });
+  window.addEventListener("pagehide", () => {
+    if (view === "directory" && !narrow.matches && readPaneState().open) {
+      savePaneState({ includeScroll: true });
     }
   });
   new ResizeObserver(updateLayout).observe(header);
@@ -539,6 +601,11 @@ function initialize() {
     if (location.hash) frame.src = originalURL(currentURL);
     if (frame.contentDocument?.readyState === "complete") void synchronizeFrame();
   }
+  if (customPaneWidth !== null) applyPaneWidth(customPaneWidth);
   updateDocument();
-  updateLayout();
+  if (savedState.open && !narrow.matches) {
+    changeView("directory", { focus: false, persist: false });
+  } else {
+    updateLayout();
+  }
 }

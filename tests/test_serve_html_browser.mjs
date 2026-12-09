@@ -1940,6 +1940,7 @@ test("side directory pane is resizable, pins top tools across long lists, and so
     assert.ok(Math.abs(afterScroll.goToRoot.y - beforeScroll.goToRoot.y) < 1);
 
     // 2. Sorting and dates in side directory listing (with exact link names)
+    await page.evaluate(() => sessionStorage.clear());
     await page.goto(baseURL + "ordering/Alpha.md");
     await ready(page);
     await page.locator("#directory-toggle").click();
@@ -1967,6 +1968,7 @@ test("side directory pane is resizable, pins top tools across long lists, and so
     assert.equal(await createdButton.getAttribute("data-order"), "asc");
 
     // 3. Resizable handle over an HTML document iframe (drag, clamp, keyboard, double-click reset)
+    await page.evaluate(() => sessionStorage.clear());
     await page.goto(baseURL + "navigation/" + encodeURIComponent(htmlFilename));
     await page.frameLocator("#document-frame").getByRole("heading", { name: "Interactive document" }).waitFor();
     await page.locator("#directory-toggle").click();
@@ -2066,6 +2068,114 @@ test("clickable controls use consistent visible button styling across views in l
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `No overflow at ${width}px`);
     } finally {
       await page.close();
+    }
+  }
+});
+
+test("desktop directory sidebar persists open state, width, sort, and scroll across navigations", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    // 1. Desktop Markdown -> Markdown navigation preserves open state, width, sort, and scroll
+    await page.goto(baseURL + "many-files/item-01.md");
+    await ready(page);
+    await page.locator("#directory-toggle").click();
+    await page.locator("#directory-entries a").first().waitFor();
+
+    const handle = page.locator("#directory-resize-handle");
+    await handle.focus();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    const resizedWidth = Math.round((await page.locator("#document-directory").boundingBox()).width);
+    assert.equal(resizedWidth, 328);
+
+    await page.locator('.directory-sort button[data-sort="title"]').click();
+    assert.equal(await page.locator('.directory-sort button[data-sort="title"]').getAttribute("data-order"), "asc");
+
+    await page.locator(".directory-scroll").evaluate((el) => { el.scrollTop = 240; });
+    await page.locator("#directory-entries").getByRole("link", { name: "item-12.md", exact: true }).click();
+    await ready(page);
+    await page.locator('#directory-entries a[aria-current="page"]').waitFor();
+    assert.equal(await page.locator("body").getAttribute("data-document-view"), "directory");
+    assert.equal(await page.locator("#document-directory").isVisible(), true);
+    assert.equal(await page.locator('#directory-entries a[aria-current="page"] .directory-entry-name').innerText(), "item-12.md");
+    assert.ok(Math.abs((await page.locator("#document-directory").boundingBox()).width - resizedWidth) <= 2);
+    assert.equal(await page.locator('.directory-sort button[data-sort="title"]').getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator('.directory-sort button[data-sort="title"]').getAttribute("data-order"), "asc");
+    assert.ok((await page.locator(".directory-scroll").evaluate((el) => el.scrollTop)) > 100);
+    assert.equal(await page.evaluate(() => document.activeElement === document.querySelector("#directory-filter")), false);
+
+    // 2. Cross-viewer navigation (Markdown -> HTML) preserves open state, width, and sort
+    await page.goto(baseURL + "navigation/" + encodeURIComponent(htmlFilename));
+    await page.frameLocator("#document-frame").getByRole("heading", { name: "Interactive document" }).waitFor();
+    await page.locator("#directory-entries a").first().waitFor();
+    assert.equal(await page.locator("body").getAttribute("data-document-view"), "directory");
+    assert.equal(await page.locator("#document-directory").isVisible(), true);
+    assert.ok(Math.abs((await page.locator("#document-directory").boundingBox()).width - resizedWidth) <= 2);
+    assert.equal(await page.locator('.directory-sort button[data-sort="title"]').getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator('.directory-sort button[data-sort="title"]').getAttribute("data-order"), "asc");
+
+    // 3. Explicit close clears persisted open state
+    await page.locator("#close-directory").click();
+    assert.equal(await page.locator("body").getAttribute("data-document-view"), "banner");
+    await page.goto(baseURL + "plain.md");
+    await ready(page);
+    assert.equal(await page.locator("body").getAttribute("data-document-view"), "banner");
+    assert.equal(await page.locator("#document-directory").isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+
+  // 4. Narrow screen does NOT auto-open drawer even if sessionStorage had open: true
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  mobile.setDefaultTimeout(5000);
+  try {
+    await mobile.goto(baseURL + "many-files/item-01.md");
+    await ready(mobile);
+    await mobile.evaluate(() => {
+      sessionStorage.setItem("serve-html.directory-pane.v1", JSON.stringify({ open: true, width: 360, sortMode: "title", sortOrder: "asc" }));
+    });
+    await mobile.goto(baseURL + "many-files/item-02.md");
+    await ready(mobile);
+    assert.equal(await mobile.locator("body").getAttribute("data-document-view"), "banner");
+    assert.equal(await mobile.locator("#document-directory").isVisible(), false);
+    assert.equal(await mobile.locator("#document-reader").evaluate((el) => el.inert), false);
+  } finally {
+    await mobile.close();
+  }
+
+  // 5. Invalid JSON and denied sessionStorage fall back safely
+  for (const mode of ["invalid", "denied"]) {
+    const resilient = await browser.newPage({ viewport: { width: 1280, height: 844 } });
+    resilient.setDefaultTimeout(5000);
+    const resilientErrors = [];
+    resilient.on("pageerror", (error) => resilientErrors.push(error.message));
+    try {
+      await resilient.addInitScript((kind) => {
+        if (kind === "invalid") {
+          sessionStorage.setItem("serve-html.directory-pane.v1", "{not-json");
+        } else {
+          Object.defineProperty(window, "sessionStorage", {
+            get() { throw new DOMException("Denied", "SecurityError"); },
+          });
+        }
+      }, mode);
+      await resilient.goto(baseURL + "many-files/item-01.md");
+      await ready(resilient);
+      assert.equal(await resilient.locator("body").getAttribute("data-document-view"), "banner");
+      await resilient.locator("#directory-toggle").click();
+      await resilient.locator("#directory-entries a").first().waitFor();
+      assert.equal(await resilient.locator("body").getAttribute("data-document-view"), "directory");
+      await resilient.locator("#directory-entries").getByRole("link", { name: "item-02.md", exact: true }).click();
+      await ready(resilient);
+      assert.equal(await resilient.locator("#content h1").innerText(), "Item 2");
+      assert.deepEqual(resilientErrors, []);
+    } finally {
+      await resilient.close();
     }
   }
 });
