@@ -236,8 +236,11 @@ From a source checkout, use `uv run docserve-recent ~` or
 ## Document navigation
 
 HTML and Markdown start with a compact banner. **Directory listing** opens a
-pane beside the document. Press the button again, use **×**, or press Escape to
-close it and return to the banner. On narrow screens the pane opens as a drawer.
+wide, resizable pane beside the document (defaulting to roughly 45% of the
+viewport width on desktop; drag the divider or use arrow keys when focused, and
+double-click or press `Enter` to reset). Press the button again, use **×**, or
+press Escape to close it and return to the banner. On narrow screens the pane
+opens as a drawer.
 
 **Copy path** in the banner or floating controls copies the current document's
 absolute server filesystem path. A confirmation appears after copying. Copying
@@ -251,12 +254,15 @@ the floating controls. These switches keep the current document loaded, includin
 its scroll position and interactive state. Each newly opened top-level document
 starts with the banner; navigation state is not saved in browser storage.
 
-The pane shows immediate files and subdirectories, with directories first and
-names in alphabetical order. It includes hidden entries and follows the same
-symlink behavior as ordinary direct links. **Filter this directory** filters
-the visible names. Enter a subdirectory or use **Parent directory** to browse
-without leaving the document; the parent button stops at the serving root.
-**Full directory listing** opens the normal sortable page.
+The pane pins **Full directory listing**, **Go to root**, the finder buttons,
+**Parent directory**, **Filter this directory**, and the sort controls at the
+top while the entry list scrolls independently underneath. It shows immediate
+files and subdirectories, hidden entries, and local timestamps, defaulting to
+**Modified** newest first and supporting **Title**, **Created**, and
+**Modified** sorting in either direction (following the same symlink and date
+rules as the full listing). Enter a subdirectory or use **Parent directory**
+to browse without leaving the document; the parent button stops at the serving
+root. **Full directory listing** opens the normal sortable page.
 
 **Recently visited**, **Recently updated**, and the other finder buttons are available in the pane.
 The finder's **Current directory** scope uses the directory displayed in the pane.

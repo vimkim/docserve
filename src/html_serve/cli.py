@@ -285,23 +285,28 @@ def render_directory(entries, request_path, sort_mode, *, sort_order=None, has_p
 <link rel="stylesheet" href="/__serve_html__/navigation.css">
 <script type="module" src="/__serve_html__/navigation.js"></script>
 <style>
-:root {{ color-scheme: light; --page-bg: #fff; --page-text: #1f2328; --border: #d1d9e0; --muted: #59636e; --link: #0969da; --control-bg: #f6f8fa; }}
-:root[data-theme="dark"] {{ color-scheme: dark; --page-bg: #0d1117; --page-text: #f0f6fc; --border: #3d444d; --muted: #9198a1; --link: #4493f8; --control-bg: #151b23; }}
+:root {{ color-scheme: light; --page-bg: #fff; --page-text: #1f2328; --border: #d1d9e0; --border-strong: #afb8c1; --muted: #59636e; --link: #0969da; --control-bg: #f6f8fa; --control-hover: #eaeef2; --control-active: #dce3ea; --control-shadow: 0 1px 0 rgba(31, 35, 40, 0.04); --accent: #0969da; --accent-hover: #0757ba; --accent-text: #ffffff; --accent-soft: #ddf4ff; --accent-border: #54aeff; }}
+:root[data-theme="dark"] {{ color-scheme: dark; --page-bg: #0d1117; --page-text: #f0f6fc; --border: #3d444d; --border-strong: #57606a; --muted: #9198a1; --link: #4493f8; --control-bg: #151b23; --control-hover: #212830; --control-active: #2a333d; --control-shadow: 0 1px 0 rgba(1, 4, 9, 0.4); --accent: #2f81f7; --accent-hover: #4493f8; --accent-text: #ffffff; --accent-soft: #13233a; --accent-border: #388bfd; }}
 body {{ max-width: 1120px; margin: auto; padding: 24px; color: var(--page-text); background: var(--page-bg); font: 16px system-ui, sans-serif; }}
 h1 {{ font-size: 1.5rem; overflow-wrap: anywhere; }}
 a {{ color: var(--link); }}
 a:focus-visible, button:focus-visible {{ outline: 2px solid var(--link); outline-offset: 3px; }}
-nav[aria-label="Directory"] {{ display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }}
-#theme-toggle {{ margin-left: auto; font: inherit; font-size: 14px; color: var(--page-text); background: var(--control-bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; cursor: pointer; }}
+nav[aria-label="Directory"] {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }}
+nav[aria-label="Directory"] a, nav[aria-label="Directory"] button {{ display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; font: inherit; font-size: 13.5px; font-weight: 500; line-height: 1.3; color: var(--page-text); background: var(--control-bg); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--control-shadow); text-decoration: none; cursor: pointer; }}
+nav[aria-label="Directory"] a:hover, nav[aria-label="Directory"] button:hover {{ background: var(--control-hover); border-color: var(--border-strong); }}
+nav[aria-label="Directory"] a:active, nav[aria-label="Directory"] button:active {{ background: var(--control-active); }}
+#theme-toggle {{ margin-left: auto; }}
 #theme-toggle[hidden] {{ display: none; }}
-#theme-toggle[aria-pressed="true"] {{ border-color: var(--link); }}
+#theme-toggle[aria-pressed="true"] {{ background: var(--accent-soft); border-color: var(--accent-border); color: var(--link); font-weight: 600; }}
 p {{ color: var(--muted); }}
 .table-scroll {{ overflow-x: auto; }}
 table {{ border-collapse: collapse; width: 100%; }}
 th, td {{ padding: 12px; text-align: left; border-bottom: 1px solid var(--border); }}
+tbody tr:hover {{ background: var(--control-bg); }}
 th {{ padding: 0; }}
-th a {{ display: block; padding: 12px; white-space: nowrap; text-decoration: none; }}
-th a:hover {{ text-decoration: underline; }}
+th a {{ display: block; padding: 12px; white-space: nowrap; text-decoration: none; color: var(--page-text); }}
+th a:hover {{ background: var(--control-bg); text-decoration: none; }}
+th[aria-sort] a {{ color: var(--link); font-weight: 600; }}
 th[aria-sort="ascending"] a::after {{ content: " ↑"; }}
 th[aria-sort="descending"] a::after {{ content: " ↓"; }}
 td:first-child {{ min-width: 160px; overflow-wrap: anywhere; }}
@@ -668,17 +673,32 @@ class PreviewHTTPRequestHandler(SimpleHTTPRequestHandler):
         if not path.is_dir():
             raise FinderError('Directory was not found.', 404)
         base = root.url(relative, directory=True)
+        diagnostic = (lambda message: self.log_message('%s', message)) if self.verbose else None
+        raw_entries = directory_entries(path, diagnostic)
         entries = []
-        with os.scandir(path) as children:
-            for child in children:
+        for item in raw_entries:
+            modified_at = None
+            if item.modified_ns is not None:
                 try:
-                    directory = child.is_dir()
-                except OSError:
-                    directory = False
-                entries.append({'name': child.name, 'kind': 'directory' if directory else 'file',
-                                'url': base + quote(child.name, safe='', errors='surrogatepass')
-                                + ('/' if directory else ''), 'symlink': child.is_symlink(),
-                                'server_path': os.path.abspath(child.path)})
+                    modified_at = datetime.fromtimestamp(
+                        item.modified_ns / 1_000_000_000, timezone.utc
+                    ).isoformat(timespec='microseconds')
+                except (ValueError, OverflowError, OSError):
+                    pass
+            created_at = (
+                item.created.astimezone(timezone.utc).isoformat(timespec='microseconds')
+                if item.created is not None else None
+            )
+            entries.append({
+                'name': item.name,
+                'kind': 'directory' if item.is_directory else 'file',
+                'url': base + quote(item.name, safe='', errors='surrogatepass')
+                + ('/' if item.is_directory else ''),
+                'symlink': item.is_symlink,
+                'server_path': os.path.abspath(os.path.join(path, item.name)),
+                'modified_at': modified_at,
+                'created_at': created_at,
+            })
         entries.sort(key=lambda entry: (entry['kind'] != 'directory', entry['name'].casefold(), entry['name']))
         parent = base.rstrip('/').rsplit('/', 1)[0] + '/' if relative else None
         return {'url': base, 'path': relative, 'parent': parent, 'entries': entries}

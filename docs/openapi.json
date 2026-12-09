@@ -140,7 +140,35 @@
         "responses": {
           "200": {
             "description": "Directory listing JSON",
-            "content": { "application/json": { "schema": { "type": "object" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["url", "path", "parent", "entries"],
+                  "properties": {
+                    "url": { "type": "string" },
+                    "path": { "type": "string" },
+                    "parent": { "type": ["string", "null"] },
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["name", "kind", "url", "symlink", "server_path", "modified_at", "created_at"],
+                        "properties": {
+                          "name": { "type": "string" },
+                          "kind": { "type": "string", "enum": ["file", "directory"] },
+                          "url": { "type": "string" },
+                          "symlink": { "type": "boolean" },
+                          "server_path": { "type": "string" },
+                          "modified_at": { "type": ["string", "null"], "format": "date-time" },
+                          "created_at": { "type": ["string", "null"], "format": "date-time" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "Directory not found",

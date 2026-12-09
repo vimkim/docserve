@@ -147,6 +147,12 @@ before(async () => {
     await utimes(file, 1700000000 + index, 1700000000 + index);
   }
   await utimes(path.join(directory, "ordering/subdir"), 1600000000, 1600000000);
+  await mkdir(path.join(directory, "many-files"), { recursive: true });
+  for (let index = 1; index <= 60; index += 1) {
+    const file = path.join(directory, "many-files", `item-${String(index).padStart(2, "0")}.md`);
+    await writeFile(file, `# Item ${index}\n`);
+    await utimes(file, 1700000000 + index, 1700000000 + index);
+  }
   await mkdir(path.join(directory, 'search-examples/empty'), { recursive: true });
   await writeFile(path.join(directory, 'search-examples/guide.md'), '# Search example\n한글 Needle.literal\nneedleXliteral\n');
   await writeFile(path.join(directory, '.finder-hidden.md'), 'Needle.literal\n');
@@ -1167,7 +1173,9 @@ test('HTML navigation supports A/B, A/C and C/C-prime without reloading the docu
     await page.locator('#directory-toggle').click();
     await page.locator('#directory-entries a[aria-current="page"]').waitFor();
     await view('directory');
-    assert.equal(width - (await page.locator('#document-frame').boundingBox()).width, 272);
+    const paneWidth = Math.round((await page.locator('#document-directory').boundingBox()).width);
+    assert.ok(Math.abs(paneWidth - Math.round(1440 * 0.45)) <= 4, `Expected ~45vw directory pane, got ${paneWidth}`);
+    assert.equal(Math.round(width - (await page.locator('#document-frame').boundingBox()).width), paneWidth);
     const paneBounds = await page.locator('#document-directory').boundingBox();
     assert.ok(Math.abs(paneBounds.y + paneBounds.height - page.viewportSize().height) < 1, 'The directory pane fills the available height');
     await page.locator('#directory-filter').fill(htmlFilename);
@@ -1883,5 +1891,167 @@ test("sandboxed HTML iframe links navigate top-level cleanly and non-JSON search
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await page.close();
+  }
+});
+
+test("side directory pane is resizable, pins top tools across long lists, and sorts with dates", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(5000);
+  try {
+    // 1. Pinned top tools in a long directory (60 entries)
+    await page.goto(baseURL + "many-files/item-01.md");
+    await ready(page);
+    await page.locator("#directory-toggle").click();
+    await page.locator("#directory-entries a").first().waitFor();
+    assert.equal(await page.locator("#directory-entries li").count(), 60);
+    await page.locator('#navigation-tools button[data-find="files"]').waitFor();
+    const beforeScroll = {
+      findFiles: await page.locator('#navigation-tools button[data-find="files"]').boundingBox(),
+      fullListing: await page.locator("#full-directory-link").boundingBox(),
+      goToRoot: await page.locator(".directory-root-link").boundingBox(),
+    };
+    assert.ok(beforeScroll.findFiles.y >= 0 && beforeScroll.findFiles.y < 300);
+    assert.ok(beforeScroll.fullListing.y >= 0 && beforeScroll.fullListing.y < 200);
+    assert.ok(beforeScroll.goToRoot.y >= 0 && beforeScroll.goToRoot.y < 200);
+    await page.locator(".directory-scroll").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const scrolledTop = await page.locator(".directory-scroll").evaluate((el) => el.scrollTop);
+    assert.ok(scrolledTop > 200, `Expected directory list to scroll, got ${scrolledTop}`);
+    const afterScroll = {
+      findFiles: await page.locator('#navigation-tools button[data-find="files"]').boundingBox(),
+      fullListing: await page.locator("#full-directory-link").boundingBox(),
+      goToRoot: await page.locator(".directory-root-link").boundingBox(),
+    };
+    assert.ok(Math.abs(afterScroll.findFiles.y - beforeScroll.findFiles.y) < 1);
+    assert.ok(Math.abs(afterScroll.fullListing.y - beforeScroll.fullListing.y) < 1);
+    assert.ok(Math.abs(afterScroll.goToRoot.y - beforeScroll.goToRoot.y) < 1);
+
+    // 2. Sorting and dates in side directory listing (with exact link names)
+    await page.goto(baseURL + "ordering/Alpha.md");
+    await ready(page);
+    await page.locator("#directory-toggle").click();
+    await page.locator("#directory-entries a").first().waitFor();
+    const labels = () => page.locator("#directory-entries li > a .directory-entry-name").allTextContents();
+    assert.deepEqual(await labels(), ["zebra.md", "report2.md", "report10.md", "Alpha.md", "subdir/"]);
+    const firstDate = await page.locator("#directory-entries li .directory-entry-date").first().innerText();
+    assert.match(firstDate, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    await page.getByRole("link", { name: "Alpha.md", exact: true }).waitFor();
+    await page.getByRole("link", { name: "subdir/", exact: true }).waitFor();
+
+    await page.locator('.directory-sort button[data-sort="modified"]').click();
+    assert.deepEqual(await labels(), ["subdir/", "Alpha.md", "report10.md", "report2.md", "zebra.md"]);
+
+    await page.locator('.directory-sort button[data-sort="title"]').click();
+    assert.deepEqual(await labels(), ["Alpha.md", "report10.md", "report2.md", "subdir/", "zebra.md"]);
+    await page.locator('.directory-sort button[data-sort="title"]').click();
+    assert.deepEqual(await labels(), ["zebra.md", "subdir/", "report2.md", "report10.md", "Alpha.md"]);
+
+    const createdButton = page.locator('.directory-sort button[data-sort="created"]');
+    await createdButton.click();
+    assert.equal(await createdButton.getAttribute("aria-pressed"), "true");
+    assert.equal(await createdButton.getAttribute("data-order"), "desc");
+    await createdButton.click();
+    assert.equal(await createdButton.getAttribute("data-order"), "asc");
+
+    // 3. Resizable handle over an HTML document iframe (drag, clamp, keyboard, double-click reset)
+    await page.goto(baseURL + "navigation/" + encodeURIComponent(htmlFilename));
+    await page.frameLocator("#document-frame").getByRole("heading", { name: "Interactive document" }).waitFor();
+    await page.locator("#directory-toggle").click();
+    await page.locator("#directory-entries a").first().waitFor();
+    const handle = page.locator("#directory-resize-handle");
+    const defaultBox = await page.locator("#document-directory").boundingBox();
+    const handleBox = await handle.boundingBox();
+    const startX = handleBox.x + handleBox.width / 2;
+    const startY = handleBox.y + handleBox.height / 2;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 180, startY, { steps: 5 });
+    await page.mouse.up();
+    const widerBox = await page.locator("#document-directory").boundingBox();
+    assert.ok(widerBox.width >= defaultBox.width + 160, `Expected wider pane after drag: ${widerBox.width} vs ${defaultBox.width}`);
+
+    await handle.focus();
+    await page.keyboard.press("ArrowLeft");
+    const nudgedBox = await page.locator("#document-directory").boundingBox();
+    assert.ok(nudgedBox.width < widerBox.width);
+    await page.keyboard.press("Home");
+    assert.equal(Math.round((await page.locator("#document-directory").boundingBox()).width), 280);
+    await handle.dblclick();
+    const resetBox = await page.locator("#document-directory").boundingBox();
+    assert.ok(Math.abs(resetBox.width - defaultBox.width) <= 2);
+  } finally {
+    await page.close();
+  }
+});
+
+test("clickable controls use consistent visible button styling across views in light and dark mode", async () => {
+  const hasVisibleButtonChrome = (el) => {
+    const style = getComputedStyle(el);
+    return parseFloat(style.borderTopWidth) >= 1
+      && style.borderTopColor !== "rgba(0, 0, 0, 0)"
+      && style.backgroundColor !== "rgba(0, 0, 0, 0)";
+  };
+
+  for (const theme of ["light", "dark"]) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.addInitScript((value) => localStorage.setItem("serve-html.theme.v1", value), theme);
+
+      // Directory listing controls
+      await page.goto(baseURL + "nested/");
+      for (const selector of [
+        'nav[aria-label="Directory"] a[href="/"]',
+        'nav[aria-label="Directory"] .copy-path-button',
+        "#theme-toggle",
+        "#open-path-submit",
+        '#navigation-tools button[data-find="files"]',
+      ]) {
+        assert.equal(await page.locator(selector).evaluate(hasVisibleButtonChrome), true, `${theme} listing ${selector}`);
+      }
+
+      // Finder preview controls
+      await page.getByRole("button", { name: "Find files", exact: true }).click();
+      await page.getByRole("searchbox", { name: "Search query" }).fill("plain.md");
+      await page.locator("#finder-open").waitFor({ state: "visible" });
+      assert.equal(await page.locator("#finder-open").evaluate(hasVisibleButtonChrome), true, `${theme} finder #finder-open`);
+      assert.equal(await page.locator("#finder-copy-path").evaluate(hasVisibleButtonChrome), true, `${theme} finder #finder-copy-path`);
+      await page.locator("#finder-close").click();
+
+      // Document banner controls
+      await page.goto(baseURL + "compare-fixture/" + encodeURIComponent("history #?.md"));
+      await ready(page);
+      for (const selector of [
+        "#directory-toggle",
+        "#document-banner .document-root",
+        "#raw-link",
+        "#theme-toggle",
+        '#document-banner nav a[href*="compare.html"]',
+        "#document-banner .copy-path-button",
+        "#standalone-link",
+        "#compact-view",
+      ]) {
+        assert.equal(await page.locator(selector).evaluate(hasVisibleButtonChrome), true, `${theme} banner ${selector}`);
+      }
+
+      // Compare page Back to document button
+      await page.locator('#document-banner nav a[href*="compare.html"]').click();
+      await page.locator("#compare-close").waitFor();
+      assert.equal(await page.locator("#compare-close").evaluate(hasVisibleButtonChrome), true, `${theme} compare #compare-close`);
+    } finally {
+      await page.close();
+    }
+  }
+
+  for (const width of [390, 320]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    try {
+      await page.goto(baseURL + "ordering/Alpha.md");
+      await ready(page);
+      await page.locator("#directory-toggle").click();
+      await page.locator("#directory-entries a").first().waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `No overflow at ${width}px`);
+    } finally {
+      await page.close();
+    }
   }
 });

@@ -5,6 +5,9 @@ import { createCopyPathButton, setCopyPath } from "./copy-path.js";
 const standaloneKey = "__docserve_standalone";
 const frame = document.getElementById("document-frame");
 const embedded = window.frameElement?.hasAttribute("data-docserve-document");
+const sortDefaults = { title: "asc", created: "desc", modified: "desc" };
+const minPaneWidth = 280;
+const minReaderWidth = 320;
 
 function originalURL(value) {
   const url = documentURL(value);
@@ -23,6 +26,24 @@ function documentURL(value) {
 
 function label(value) {
   try { return decodeURIComponent(value); } catch { return value; }
+}
+
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+function formatLocalDate(iso, withSeconds = false) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const base = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  return withSeconds ? `${base}:${pad2(date.getSeconds())}` : base;
+}
+
+function compareNames(a, b) {
+  const aFold = a.name.toLowerCase(), bFold = b.name.toLowerCase();
+  if (aFold !== bFold) return aFold < bFold ? -1 : 1;
+  if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+  return 0;
 }
 
 if (window.frameElement?.hasAttribute("data-docserve-preview")) {
@@ -44,6 +65,8 @@ function initialize() {
   let directoryData, entries = [], visits = [], request, generation = 0;
   let finderLoaded = false;
   let copyURL;
+  let sortMode = "modified", sortOrder = sortDefaults.modified;
+  let customPaneWidth = null;
   const header = document.querySelector(".toolbar");
   const nav = header.querySelector("nav");
   const extras = [...nav.children].filter(node => node.id === "theme-toggle" || (!frame && node.id === "raw-link"));
@@ -84,14 +107,32 @@ function initialize() {
   pane.id = "document-directory";
   pane.setAttribute("aria-label", "Directory listing");
   pane.hidden = true;
-  pane.innerHTML = `<div class="directory-heading"><h2>Directory listing</h2><button id="close-directory" type="button" aria-label="Close directory listing">×</button></div>
-    <div class="directory-location"><button id="directory-up" type="button" aria-label="Parent directory">↑</button><span id="directory-path"></span></div>
-    <input id="directory-filter" type="search" aria-label="Filter this directory" placeholder="Filter this directory…">
-    <p id="directory-status" role="status" aria-live="polite"></p>
-    <ul id="directory-entries" aria-label="Directory entries"></ul>
-    <h3>Recently visited</h3><ul id="directory-recent" aria-label="Recently visited"></ul>
-    <div class="directory-links"><a id="full-directory-link">Full directory listing</a><a href="/">Go to root</a></div>
-    <div id="navigation-tools" hidden></div>`;
+  pane.innerHTML = `<div class="directory-top">
+      <div class="directory-heading">
+        <h2>Directory listing</h2>
+        <div class="directory-top-actions">
+          <a id="full-directory-link">Full directory listing</a>
+          <a href="/" class="directory-root-link">Go to root</a>
+          <button id="close-directory" type="button" aria-label="Close directory listing">×</button>
+        </div>
+      </div>
+      <div id="navigation-tools" hidden></div>
+      <div class="directory-location"><button id="directory-up" type="button" aria-label="Parent directory">↑</button><span id="directory-path"></span></div>
+      <div class="directory-controls">
+        <input id="directory-filter" type="search" aria-label="Filter this directory" placeholder="Filter this directory…">
+        <div class="directory-sort" role="group" aria-label="Sort directory entries">
+          <button type="button" data-sort="title" aria-pressed="false">Title</button>
+          <button type="button" data-sort="created" aria-pressed="false">Created</button>
+          <button type="button" data-sort="modified" aria-pressed="true" data-order="desc">Modified</button>
+        </div>
+      </div>
+    </div>
+    <div class="directory-scroll">
+      <p id="directory-status" role="status" aria-live="polite"></p>
+      <ul id="directory-entries" aria-label="Directory entries"></ul>
+      <section class="directory-recent-section"><h3>Recently visited</h3><ul id="directory-recent" aria-label="Recently visited"></ul></section>
+    </div>
+    <div id="directory-resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize directory listing" tabindex="0"></div>`;
   const backdrop = document.createElement("button");
   backdrop.id = "directory-backdrop";
   backdrop.type = "button";
@@ -117,8 +158,37 @@ function initialize() {
   const entryList = document.getElementById("directory-entries");
   const recentList = document.getElementById("directory-recent");
   const tools = document.getElementById("navigation-tools");
+  const sortButtons = [...pane.querySelectorAll(".directory-sort button[data-sort]")];
+  const resizeHandle = document.getElementById("directory-resize-handle");
   const narrow = matchMedia("(max-width: 800px)");
   const isOpen = () => view === "directory" || view === "compact-directory";
+
+  function maxPaneWidth() {
+    return Math.max(minPaneWidth, window.innerWidth - minReaderWidth);
+  }
+
+  function clampPaneWidth(px) {
+    return Math.round(Math.max(minPaneWidth, Math.min(px, maxPaneWidth())));
+  }
+
+  function syncResizeAttributes() {
+    const max = maxPaneWidth();
+    const current = customPaneWidth ?? Math.round(pane.getBoundingClientRect().width || clampPaneWidth(window.innerWidth * 0.45));
+    resizeHandle.setAttribute("aria-valuemin", String(minPaneWidth));
+    resizeHandle.setAttribute("aria-valuemax", String(max));
+    resizeHandle.setAttribute("aria-valuenow", String(clampPaneWidth(current)));
+  }
+
+  function applyPaneWidth(px) {
+    if (px === null) {
+      customPaneWidth = null;
+      document.documentElement.style.removeProperty("--directory-pane-width");
+    } else {
+      customPaneWidth = clampPaneWidth(px);
+      document.documentElement.style.setProperty("--directory-pane-width", `${customPaneWidth}px`);
+    }
+    syncResizeAttributes();
+  }
 
   function updateLayout() {
     const compact = view === "compact" || view === "compact-directory";
@@ -133,6 +203,8 @@ function initialize() {
     backdrop.hidden = !isOpen() || !narrow.matches;
     reader.inert = isOpen() && narrow.matches;
     document.documentElement.style.setProperty("--document-banner-height", `${compact ? 0 : header.getBoundingClientRect().height}px`);
+    if (customPaneWidth !== null) applyPaneWidth(customPaneWidth);
+    else if (view === "directory") syncResizeAttributes();
   }
 
   function changeView(next) {
@@ -214,6 +286,43 @@ function initialize() {
     }
   }
 
+  function sortEntries(items) {
+    const sorted = [...items];
+    if (sortMode === "title") {
+      sorted.sort(compareNames);
+      if (sortOrder === "desc") sorted.reverse();
+      return sorted;
+    }
+    const field = sortMode === "created" ? "created_at" : "modified_at";
+    const known = [], unknown = [];
+    for (const item of sorted) {
+      if (item[field]) known.push(item);
+      else unknown.push(item);
+    }
+    known.sort((a, b) => {
+      const aVal = a[field], bVal = b[field];
+      if (aVal !== bVal) {
+        const aMs = Date.parse(aVal), bMs = Date.parse(bVal);
+        if (!Number.isNaN(aMs) && !Number.isNaN(bMs) && aMs !== bMs) {
+          return (aMs < bMs ? -1 : 1) * (sortOrder === "desc" ? -1 : 1);
+        }
+        return (aVal < bVal ? -1 : 1) * (sortOrder === "desc" ? -1 : 1);
+      }
+      return compareNames(a, b);
+    });
+    unknown.sort(compareNames);
+    return [...known, ...unknown];
+  }
+
+  function updateSortControls() {
+    for (const button of sortButtons) {
+      const active = button.dataset.sort === sortMode;
+      button.setAttribute("aria-pressed", String(active));
+      if (active) button.dataset.order = sortOrder;
+      else delete button.dataset.order;
+    }
+  }
+
   function entry(item, recent = false) {
     const li = document.createElement("li");
     const link = document.createElement("a");
@@ -225,6 +334,7 @@ function initialize() {
     icon.setAttribute("aria-hidden", "true");
     icon.textContent = directory ? "▱" : /\.html?$/i.test(item.url) ? "<>" : "#";
     const title = document.createElement("span");
+    title.className = "directory-entry-name";
     title.textContent = name + (directory && name !== "/" ? "/" : item.symlink ? "@" : "");
     link.append(icon, title);
     if (label(new URL(item.url, location.href).pathname) === label(currentURL.pathname)) link.setAttribute("aria-current", "page");
@@ -238,12 +348,35 @@ function initialize() {
       }
     });
     li.append(link);
+    if (!recent) {
+      const dateField = sortMode === "created" ? "created_at" : "modified_at";
+      const dateLabel = sortMode === "created" ? "Created" : "Modified";
+      const iso = item[dateField];
+      const shortDate = iso ? formatLocalDate(iso, false) : null;
+      if (shortDate) {
+        const time = document.createElement("time");
+        time.className = "directory-entry-date";
+        time.dateTime = iso;
+        time.title = `${dateLabel}: ${formatLocalDate(iso, true)}`;
+        time.textContent = shortDate;
+        li.append(time);
+      } else {
+        const unavailable = document.createElement("span");
+        unavailable.className = "directory-entry-date is-unavailable";
+        unavailable.title = `${dateLabel} date unavailable`;
+        unavailable.textContent = "Unavailable";
+        li.append(unavailable);
+      }
+    }
     if (item.server_path) li.append(createCopyPathButton(item.server_path, name));
     return li;
   }
 
   function renderEntries() {
-    const visible = entries.filter(item => item.name.toLocaleLowerCase().includes(filter.value.toLocaleLowerCase()));
+    updateSortControls();
+    const query = filter.value.toLocaleLowerCase();
+    const filtered = entries.filter(item => item.name.toLocaleLowerCase().includes(query));
+    const visible = sortEntries(filtered);
     entryList.replaceChildren(...visible.map(item => entry(item)));
     recentList.replaceChildren(...visits.slice(0, 5).map(item => entry(item, true)));
     status.textContent = visible.length ? "" : filter.value ? "No matching files." : "This directory is empty.";
@@ -298,6 +431,65 @@ function initialize() {
     }
   }
 
+  let dragStart = null;
+  resizeHandle.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || view !== "directory" || narrow.matches) return;
+    event.preventDefault();
+    dragStart = { x: event.clientX, width: pane.getBoundingClientRect().width };
+    document.body.classList.add("directory-resizing");
+    resizeHandle.setPointerCapture?.(event.pointerId);
+  });
+  resizeHandle.addEventListener("pointermove", event => {
+    if (!dragStart) return;
+    applyPaneWidth(dragStart.width + (event.clientX - dragStart.x));
+  });
+  function stopResize(event) {
+    if (!dragStart) return;
+    dragStart = null;
+    document.body.classList.remove("directory-resizing");
+    if (event?.pointerId !== undefined) {
+      try { resizeHandle.releasePointerCapture?.(event.pointerId); } catch { /* Ignore already-released pointer. */ }
+    }
+  }
+  resizeHandle.addEventListener("pointerup", stopResize);
+  resizeHandle.addEventListener("pointercancel", stopResize);
+  resizeHandle.addEventListener("dblclick", () => {
+    if (view === "directory" && !narrow.matches) applyPaneWidth(null);
+  });
+  resizeHandle.addEventListener("keydown", event => {
+    if (view !== "directory" || narrow.matches) return;
+    const step = event.shiftKey ? 64 : 24;
+    const current = customPaneWidth ?? pane.getBoundingClientRect().width;
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      applyPaneWidth(current - step);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      applyPaneWidth(current + step);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      applyPaneWidth(minPaneWidth);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      applyPaneWidth(maxPaneWidth());
+    } else if (event.key === "Enter" || event.key === "0") {
+      event.preventDefault();
+      applyPaneWidth(null);
+    }
+  });
+
+  for (const button of sortButtons) {
+    button.addEventListener("click", () => {
+      const nextMode = button.dataset.sort;
+      if (nextMode === sortMode) sortOrder = sortOrder === "asc" ? "desc" : "asc";
+      else {
+        sortMode = nextMode;
+        sortOrder = sortDefaults[nextMode];
+      }
+      renderEntries();
+    });
+  }
+
   directoryToggle.addEventListener("click", () => view === "directory" ? closeDirectory() : changeView("directory"));
   compactToggle.addEventListener("click", () => view === "compact-directory" ? closeDirectory() : changeView("compact-directory"));
   compactButton.addEventListener("click", () => { changeView("compact"); compactToggle.focus(); });
@@ -312,6 +504,12 @@ function initialize() {
   filter.addEventListener("input", renderEntries);
   document.addEventListener("keydown", keydown);
   narrow.addEventListener("change", updateLayout);
+  window.addEventListener("resize", () => {
+    if (view === "directory") {
+      if (customPaneWidth !== null) applyPaneWidth(customPaneWidth);
+      else syncResizeAttributes();
+    }
+  });
   new ResizeObserver(updateLayout).observe(header);
 
   if (frame) {
