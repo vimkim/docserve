@@ -20,7 +20,7 @@
 #finder[open] { display: flex; flex-direction: column; gap: 12px; }
 #finder::backdrop { background: #1f232888; }
 #finder h2, #finder p { margin: 0; }
-.finder-heading, .finder-preview-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.finder-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .finder-heading h2 { font-size: 1.25rem; }
 #finder [role="tablist"] { display: flex; flex-wrap: wrap; gap: 8px; }
 #finder [role="tab"][aria-selected="true"] { color: var(--link); border-color: var(--accent-border); background: var(--accent-soft); font-weight: 600; }
@@ -37,19 +37,20 @@
 #finder-progress { width: 72px; height: 8px; accent-color: var(--link); }
 #finder-elapsed { color: var(--muted); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .finder-panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; flex: 1; min-height: 0; }
-#finder-results { min-width: 0; margin: 0; padding: 0; overflow: auto; list-style: none; border: 1px solid var(--border); border-radius: 6px; }
+.finder-results-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 8px; }
+.finder-results-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 32px; }
+#finder-results { flex: 1; min-height: 0; min-width: 0; margin: 0; padding: 0; overflow: auto; list-style: none; border: 1px solid var(--border); border-radius: 6px; }
 #finder-results [role="option"] { padding: 10px; border-bottom: 1px solid var(--border); cursor: pointer; overflow-wrap: anywhere; }
 #finder-results [aria-selected="true"] { background: var(--accent-soft); outline: 2px solid var(--link); outline-offset: -2px; }
 .finder-result-path, .finder-snippet { display: block; }
 .finder-result-path { font-size: 14px; }
 .finder-snippet { margin-top: 5px; font: 12px ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; }
 .finder-preview-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 8px; }
-.finder-preview-heading { flex-wrap: wrap; font-size: 13px; }
-.finder-preview-actions, #finder-preview-format-label { display: flex; align-items: center; gap: 8px; }
-.finder-preview-actions { flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
+.finder-preview-heading { display: flex; justify-content: flex-start; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-height: 32px; font-size: 13px; }
+#finder-preview-format-label { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 #finder-preview-format { padding: 6px 10px; font-size: 13px; line-height: 1.3; }
 #finder-copy-path { padding: 6px 10px; font-size: 13px; line-height: 1.3; }
-#finder-path { overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
+#finder-path { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
 #finder-open { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex-shrink: 0; padding: 6px 12px; font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--accent-text); background: var(--accent); border: 1px solid var(--accent); border-radius: 6px; box-shadow: var(--control-shadow); text-decoration: none; white-space: nowrap; }
 #finder-open:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 #finder-preview { flex: 1; overflow: auto; font: 13px/1.6 ui-monospace, monospace; }
@@ -67,6 +68,10 @@
   #open-path-submit { width: 100%; }
   #finder { padding: 12px; gap: 8px; width: 96vw; height: 94dvh; max-height: 94dvh; }
   .finder-panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(90px, 1fr) minmax(130px, 2fr); gap: 10px; }
+  .finder-results-pane { gap: 6px; }
+  .finder-results-actions { min-height: 0; }
+  .finder-results-actions.is-empty { display: none; }
+  .finder-preview-heading { min-height: 0; }
   #finder-options, #finder-recent-options { gap: 6px; font-size: 12px; }
   #finder-filename-filters { grid-template-columns: minmax(0, 1fr); font-size: 12px; }
   #finder-options select, #finder-recent-options select, #navigation-tools button { padding: 6px 8px; }

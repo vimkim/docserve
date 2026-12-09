@@ -39,12 +39,17 @@ tools.innerHTML = `
       <span id="finder-elapsed" role="timer" aria-live="off" hidden></span>
     </div>
     <div class="finder-panes">
-      <ul id="finder-results" role="listbox" aria-label="Search results" tabindex="0"></ul>
-      <section class="finder-preview-pane" aria-label="File preview">
-        <div class="finder-preview-heading"><span id="finder-path"></span><div class="finder-preview-actions">
-          <label id="finder-preview-format-label" hidden>View <select id="finder-preview-format" aria-label="Preview format"><option value="rendered">Rendered</option><option value="source">Source</option></select></label>
+      <div class="finder-results-pane">
+        <div id="finder-results-actions" class="finder-results-actions is-empty">
           <a id="finder-open" hidden>Open</a>
-        </div></div>
+        </div>
+        <ul id="finder-results" role="listbox" aria-label="Search results" tabindex="0"></ul>
+      </div>
+      <section class="finder-preview-pane" aria-label="File preview">
+        <div class="finder-preview-heading">
+          <label id="finder-preview-format-label" hidden>View <select id="finder-preview-format" aria-label="Preview format"><option value="rendered">Rendered</option><option value="source">Source</option></select></label>
+          <span id="finder-path"></span>
+        </div>
         <p id="finder-preview-status" role="status"></p><div id="finder-preview"></div>
       </section>
     </div>
@@ -63,10 +68,11 @@ const previewStatus = document.getElementById("finder-preview-status");
 const previewFormat = document.getElementById("finder-preview-format");
 const previewFormatLabel = document.getElementById("finder-preview-format-label");
 const openLink = document.getElementById("finder-open");
+const resultsActions = document.getElementById("finder-results-actions");
 const copyButton = createCopyPathButton();
 copyButton.id = "finder-copy-path";
 copyButton.hidden = true;
-openLink.before(copyButton);
+openLink.after(copyButton);
 const scope = document.getElementById("finder-scope");
 const include = document.getElementById("finder-include");
 const regex = document.getElementById("finder-regex");
@@ -119,6 +125,7 @@ function resetPreview() {
   previewFormatLabel.hidden = true;
   previewStatus.textContent = "";
   document.getElementById("finder-path").textContent = "";
+  resultsActions.classList.add("is-empty");
   openLink.hidden = true;
   copyButton.hidden = true;
   setCopyPath(copyButton, "");
@@ -209,6 +216,7 @@ async function select(index) {
   openLink.href = result.url;
   openLink.textContent = result.kind === "directory" ? "Open directory" : "Open file";
   openLink.hidden = false;
+  resultsActions.classList.remove("is-empty");
   if (result.kind === "directory") {
     previewStatus.textContent = "Open this directory to view its listing.";
     return;

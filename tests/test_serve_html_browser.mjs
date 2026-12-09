@@ -739,8 +739,22 @@ for (const width of [1920, 390, 320]) {
       assert.ok(bounds.height >= 900 * .93 && bounds.y >= 0 && bounds.y + bounds.height <= 900);
       const resultsBounds = await dialog.locator('#finder-results').boundingBox();
       const previewBounds = await dialog.locator('.finder-preview-pane').boundingBox();
-      if (width >= 768) assert.ok(previewBounds.width > resultsBounds.width * 1.8);
-      else assert.ok(previewBounds.height > resultsBounds.height);
+      const openBounds = await dialog.locator('#finder-open').boundingBox();
+      const copyBounds = await copy.boundingBox();
+      const formatBounds = await dialog.locator('#finder-preview-format-label').boundingBox();
+      assert.ok(openBounds.x >= resultsBounds.x - 1);
+      assert.ok(copyBounds.x >= resultsBounds.x - 1);
+      assert.ok(openBounds.x + openBounds.width <= resultsBounds.x + resultsBounds.width + 1);
+      assert.ok(copyBounds.x + copyBounds.width <= resultsBounds.x + resultsBounds.width + 1);
+      assert.ok(openBounds.y + openBounds.height <= resultsBounds.y + 1);
+      assert.ok(copyBounds.y + copyBounds.height <= resultsBounds.y + 1);
+      if (width >= 768) {
+        assert.ok(previewBounds.width > resultsBounds.width * 1.8);
+        assert.ok(copyBounds.x > openBounds.x);
+        assert.ok(formatBounds.x < previewBounds.x + previewBounds.width / 2);
+      } else {
+        assert.ok(previewBounds.height > resultsBounds.height);
+      }
       assert.equal(await page.evaluate(() => window.previewExecuted), undefined);
       assert.match(await dialog.locator('time').first().textContent(), /^Modified · /);
       assert.ok(await dialog.locator('time').first().getAttribute('datetime'));
