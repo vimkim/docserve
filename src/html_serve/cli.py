@@ -286,7 +286,7 @@ def render_directory(entries, request_path, sort_mode, *, sort_order=None, has_p
 <script type="module" src="/__serve_html__/navigation.js"></script>
 <style>
 :root {{ color-scheme: light; --page-bg: #fff; --page-text: #1f2328; --border: #d1d9e0; --border-strong: #afb8c1; --muted: #59636e; --link: #0969da; --control-bg: #f6f8fa; --control-hover: #eaeef2; --control-active: #dce3ea; --control-shadow: 0 1px 0 rgba(31, 35, 40, 0.04); --accent: #0969da; --accent-hover: #0757ba; --accent-text: #ffffff; --accent-soft: #ddf4ff; --accent-border: #54aeff; }}
-:root[data-theme="dark"] {{ color-scheme: dark; --page-bg: #0d1117; --page-text: #f0f6fc; --border: #3d444d; --border-strong: #57606a; --muted: #9198a1; --link: #4493f8; --control-bg: #151b23; --control-hover: #212830; --control-active: #2a333d; --control-shadow: 0 1px 0 rgba(1, 4, 9, 0.4); --accent: #2f81f7; --accent-hover: #4493f8; --accent-text: #ffffff; --accent-soft: #13233a; --accent-border: #388bfd; }}
+:root[data-theme="dark"] {{ color-scheme: dark; --page-bg: #282c34; --page-text: #abb2bf; --border: #3e4451; --border-strong: #4b5263; --muted: #8e95a3; --link: #61afef; --control-bg: #21252b; --control-hover: #2c313a; --control-active: #353b45; --control-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); --accent: #61afef; --accent-hover: #79bcf2; --accent-text: #21252b; --accent-soft: #263547; --accent-border: #3f6d99; }}
 body {{ max-width: 1120px; margin: auto; padding: 24px; color: var(--page-text); background: var(--page-bg); font: 16px system-ui, sans-serif; }}
 h1 {{ font-size: 1.5rem; overflow-wrap: anywhere; }}
 a {{ color: var(--link); }}

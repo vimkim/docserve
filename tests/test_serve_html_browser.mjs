@@ -960,8 +960,8 @@ test("light defaults override dark OS preference and the toggle persists across 
     await diagramsReady(page);
     assert.notEqual(await fill(), lightFill);
     assert.equal(await button.getAttribute("aria-pressed"), "true");
-    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(13, 17, 23)");
-    assert.equal(await page.locator(".markdown-body").evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(13, 17, 23)");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(40, 44, 52)");
+    assert.equal(await page.locator(".markdown-body").evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(40, 44, 52)");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.equal(await heading.evaluate((element) => element.isConnected), true);
     assert.equal(await math.evaluate((element) => element.isConnected), true);
@@ -1001,7 +1001,7 @@ test("initial theme and toggle do not wait for the Markdown fetch", { timeout: 3
       await started;
       const button = page.getByRole("button", { name: "Dark mode", exact: true });
       await button.waitFor();
-      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), saved ? "rgb(13, 17, 23)" : "rgb(255, 255, 255)");
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), saved ? "rgb(40, 44, 52)" : "rgb(255, 255, 255)");
       await button.click();
       assert.equal(await button.getAttribute("aria-pressed"), saved ? "false" : "true");
       release();
@@ -1851,7 +1851,7 @@ test("directory listing, HTML viewer, compare, and /architecture default to ligh
     await page.reload();
     assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
     await page.getByRole("button", { name: "Find files", exact: true }).click();
-    assert.equal(await page.locator("#finder").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(13, 17, 23)");
+    assert.equal(await page.locator("#finder").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(40, 44, 52)");
     await page.getByRole("button", { name: "Close", exact: true }).click();
     await toggle.click();
     assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
